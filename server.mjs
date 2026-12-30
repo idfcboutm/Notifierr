@@ -11,6 +11,8 @@ import { seed, simulate } from './lib/demo.mjs';
 const assets = new Map([
   ['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/mark.svg', 'image/svg+xml']
 ]);
+const POLL_MS = 15_000;
+const DELIVERY_MS = 1_200;
 
 function authorized(req, password) {
   if (!password) return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
@@ -37,11 +39,41 @@ async function body(req) {
 }
 
 export function createApp(store, { demo = false, password, transport } = {}) {
-  let polling;
+  let polling, syncTimer, deliveryTimer, rerun = false, pollError = false;
   const poll = () => {
     if (demo) throw new Invalid('In der Demo sind externe Aufrufe gesperrt.');
-    return polling ??= sync(store, transport).finally(() => { polling = null; });
+    return polling ??= sync(store, transport).then(() => { pollError = false; }, error => {
+      pollError = true;
+      throw error;
+    }).finally(() => {
+      polling = null;
+      if (rerun && syncTimer) {
+        rerun = false;
+        backgroundPoll();
+      }
+    });
   };
+  const backgroundPoll = () => poll().catch(() => console.error('Synchronisierung fehlgeschlagen.'));
+  function sourceChanged(id) {
+    if (!syncTimer || !sources.includes(id)) return;
+    // A changed source invalidates an in-flight snapshot. Always follow up
+    // with a fresh one, even if several settings were saved in quick succession.
+    if (polling) rerun = true;
+    else backgroundPoll();
+  }
+  function startBackground({ pollMs = POLL_MS, deliveryMs = DELIVERY_MS } = {}) {
+    if (demo || syncTimer) return;
+    syncTimer = setInterval(backgroundPoll, pollMs);
+    backgroundPoll();
+    let sending = false;
+    deliveryTimer = setInterval(async () => {
+      if (sending) return;
+      sending = true;
+      try { await deliver(store, { transport }); }
+      catch { console.error('Versandwarteschlange prüfen.'); }
+      finally { sending = false; }
+    }, deliveryMs);
+  }
   const server = createServer(async (req, res) => {
     const reply = (code, data) => {
       res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -65,6 +97,7 @@ export function createApp(store, { demo = false, password, transport } = {}) {
       }
       if (req.method === 'GET' && path === '/ui/state') {
         const state = store.state(demo);
+        state.poll = { seconds: POLL_MS / 1000, running: !!polling, failed: pollError };
         state.events = state.events.map(event => ({ ...event, preview: message(event) }));
         return reply(200, state);
       }
@@ -75,11 +108,13 @@ export function createApp(store, { demo = false, password, transport } = {}) {
       if (path === '/ui/save') {
         const id = store.save(data);
         if (demo && sources.includes(id)) store.mark(id, { at: Date.now() });
+        sourceChanged(id);
         return reply(200, { id });
       }
       if (path === '/ui/remove') {
         if (!store.config(data.id)) throw new Invalid('Eintrag nicht gefunden.');
         store.remove(data.id);
+        sourceChanged(data.id);
         return reply(200, {});
       }
       if (path === '/ui/simulate' && demo) return reply(200, { id: await simulate(store, data.id) });
@@ -107,7 +142,12 @@ export function createApp(store, { demo = false, password, transport } = {}) {
       reply(500, { error: 'Interner Fehler. Konfiguration und Datenspeicher prüfen.' });
     }
   });
-  return { server, poll };
+  server.once('close', () => {
+    clearInterval(syncTimer);
+    clearInterval(deliveryTimer);
+    syncTimer = null;
+  });
+  return { server, poll, startBackground };
 }
 
 if (import.meta.main) {
@@ -119,21 +159,9 @@ if (import.meta.main) {
   if (!demo) mkdirSync('data', { recursive: true, mode: 0o700 });
   const store = new Store(demo ? ':memory:' : 'data/notifierr.sqlite');
   if (demo) await seed(store);
-  const { server, poll } = createApp(store, { demo, password });
+  const { server, startBackground } = createApp(store, { demo, password });
   server.listen(port, host, () => {
     console.log(`Notifierr${demo ? ' · Demo' : ''} auf http://${host}:${port}`);
-    if (!demo) {
-      const start = () => poll().catch(() => console.error('Synchronisierung fehlgeschlagen.'));
-      start();
-      setInterval(start, 15000);
-      let sending = false;
-      setInterval(async () => {
-        if (sending) return;
-        sending = true;
-        try { await deliver(store); }
-        catch { console.error('Versandwarteschlange prüfen.'); }
-        finally { sending = false; }
-      }, 1200);
-    }
+    startBackground();
   });
 }

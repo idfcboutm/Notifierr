@@ -10,6 +10,9 @@
   --blue: #8ebcff;
   --amber: #ffcd87;
   --error: #ff9a9d;
+  --working: #ffda60;
+  --ready: #69e89b;
+  --problem: #ff858b;
   --side: 230px;
   --pad: 24px;
   font: 16px/1.45 "Segoe UI", "Helvetica Neue", Arial, sans-serif;
@@ -86,6 +89,19 @@ strong, small, h2, p, .copy, .delivery-row, .entry-copy { overflow-wrap: anywher
 .danger { color: var(--error) }
 .danger:hover { background: #422638 }
 .section-head { margin: 0 0 14px; min-height: 32px }
+.request-heading { flex-wrap: wrap; gap: 5px 16px; margin-bottom: 10px }
+.groups { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px }
+.group {
+  border: 1px solid var(--line); border-radius: 9px;
+  min-height: 44px; padding: 8px 13px; font-size: .9rem; font-weight: 580;
+  gap: 8px;
+}
+.group .icon { width: 18px; height: 18px }
+.group b { font-size: .82rem; padding: 1px 6px; border-radius: 5px; background: #ffffff10 }
+.group:hover, .group[aria-pressed=true] { background: var(--hover) }
+.group[aria-pressed=true] { border-color: currentColor }
+.retention { margin-top: 10px; font-size: .82rem }
+#modal-heading { display: flex; gap: 12px; align-items: center }
 .section-head a, .empty a:not(.primary) { color: var(--mint); font-weight: 550; font-size: .9rem; gap: 6px }
 .section-head a:hover, .empty a:hover, summary:hover { text-decoration: underline; text-underline-offset: 4px }
 .section-head .icon { width: 17px }
@@ -113,16 +129,16 @@ strong, small, h2, p, .copy, .delivery-row, .entry-copy { overflow-wrap: anywher
 .cover { flex: none; width: 51px; height: 70px; border-radius: 6px }
 .fallback, .symbol { background: #253249; color: var(--blue); display: grid; place-items: center }
 .fallback .icon { width: 26px; height: 26px }
-.status { color: var(--blue); font-size: .935rem; font-weight: 550; min-width: 0 }
+.status { display: flex; align-items: center; gap: 12px; font-size: .935rem; font-weight: 600; min-width: 0 }
+.status-copy { min-width: 0; flex: 1 }
 .line { gap: 8px; overflow-wrap: anywhere }
 .line b { margin-left: auto; white-space: nowrap; font-size: .9rem; font-weight: 600 }
 .line .icon, .eta .icon { width: 17px; height: 17px }
-progress { display: block; width: 100%; margin-top: 10px; height: 7px; border: 0; border-radius: 4px; background: #323d4d; accent-color: var(--mint) }
+progress { display: block; width: 100%; margin-top: 8px; height: 6px; border: 0; border-radius: 4px; background: #323d4d; accent-color: var(--working) }
 progress::-webkit-progress-bar { background: #323d4d; border-radius: 4px }
-progress::-webkit-progress-value { background: var(--mint); border-radius: 4px }
-progress::-moz-progress-bar { background: var(--mint); border-radius: 4px }
+progress::-webkit-progress-value { background: var(--working); border-radius: 4px }
+progress::-moz-progress-bar { background: var(--working); border-radius: 4px }
 .eta { color: #d6deed; font-size: .94rem; gap: 8px }
-.eta .icon { color: var(--muted) }
 .active-row > .icon, .entry > .icon { width: 17px; color: var(--muted) }
 .columns { margin-top: 32px; display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: 26px }
 .entry { width: 100%; padding: 14px var(--pad); gap: 14px; font-size: .92rem }
@@ -130,15 +146,20 @@ progress::-moz-progress-bar { background: var(--mint); border-radius: 4px }
 .entry small { margin-top: 2px; font-size: .82rem }
 .symbol { height: 37px; width: 37px; flex: none; border-radius: 11px }
 .symbol .icon { width: 19px }
-.symbol.downloading, .symbol.progress, .symbol.downloaded, .symbol.ready, .symbol.approved { background: #193937 }
-.downloading, .progress, .downloaded, .ready, .approved, .sent, .simulated { color: var(--mint) }
-.symbol.importing, .symbol.imported { background: #3a3028 }
-.importing, .imported, .pending { color: var(--amber) }
-.failed, .error, .declined, #offline { color: var(--error) }
-.symbol.failed, .symbol.declined { background: #422637 }
+.tone-working { --tone: var(--working); --tone-bg: #403821 }
+.tone-ready { --tone: var(--ready); --tone-bg: #173c2e }
+.tone-problem { --tone: var(--problem); --tone-bg: #462831 }
+:is(.tone-working,.tone-ready,.tone-problem),
+.active-row small, .entry .entry-copy small, .entry time { color: var(--tone, var(--muted)) }
+.active-row small, .entry .entry-copy small, .entry time { opacity: .9 }
+.active-row .fallback, .symbol:is(.tone-working,.tone-ready,.tone-problem), .status .symbol {
+  color: var(--tone); background: var(--tone-bg);
+}
+.status .symbol .icon { width: 23px; height: 23px }
+.pending { color: var(--working) }
+.error, .delivery.error { color: var(--problem) }
 .symbol.hooks { background: #33294f; color: #c4acff }
 time, .delivery { font-size: .82rem; color: var(--muted); white-space: nowrap }
-.delivery.error { color: var(--error) }
 .note { align-items: flex-start; margin: 22px 4px; gap: 12px; font-size: .92rem; color: #c0cbdf }
 .note small { line-height: 1.6; margin-top: 4px }
 .lead { color: #bdc9dc; margin: -8px 0 26px; max-width: 68ch }
@@ -241,6 +262,12 @@ fieldset small, form .error:not(:empty) { margin-top: 12px }
   .primary, .button, .danger { padding: 8px 12px; font-size: .85rem; gap: 6px }
   .section-head { margin-bottom: 9px }
   .section-head small { font-size: .8rem }
+  .groups { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; margin-bottom: 12px }
+  .group { gap: 6px; padding-inline: 10px; font-size: .83rem }
+  .group b { margin-left: auto }
+  .status { gap: 8px }
+  .status .symbol { width: 30px; height: 30px; border-radius: 8px }
+  .status .symbol .icon { width: 20px; height: 20px }
   .labels { display: none }
   .active-row { grid-template-columns: minmax(0,1fr) auto 14px; grid-template-areas: "media media next" "status eta eta"; gap: 12px; padding-block: 16px }
   .media { grid-area: media }
@@ -267,7 +294,8 @@ fieldset small, form .error:not(:empty) { margin-top: 12px }
 @media (max-width: 365px) {
   nav a { font-size: .7rem }
   nav { gap: 1px }
-  .line .icon, .eta .icon { display: none }
+  .eta .icon { display: none }
+  .line { flex-wrap: wrap }
   .primary, .button, .danger { padding-inline: 8px }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -7,12 +7,61 @@ import { join } from 'node:path';
 import { Store } from '../lib/store.mjs';
 import { createApp } from '../server.mjs';
 import { deliver } from '../lib/delivery.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
 
 async function listen(t, server) {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>server.close());
   return 'http://127.0.0.1:' + server.address().port;
 }
+
+test('background timers detect a request and deliver Telegram without any page or refresh', { timeout:3000 }, async t=>{
+  const store = new Store();
+  store.save({kind:'Seerr',url:'http://seerr.invalid',key:'key',enabled:true});
+  store.save({kind:'Telegram',token:'1:fake',chat:'-1',enabled:true,events:['requested','ready']});
+  let polls = 0;
+  const sent = [];
+  const app = createApp(store, { transport: async (url, opts) => {
+    if (url.startsWith('http://seerr.invalid/')) {
+      polls++;
+      const request = { id:1, type:'movie', status:2, media:{title:'Test',status:polls >= 3 ? 5 : 3} };
+      return Response.json({results:polls === 1 ? [] : [request]});
+    }
+    sent.push(JSON.parse(opts.body).text);
+    return Response.json({ok:true});
+  } });
+  await listen(t,app.server);
+  app.server.once('close',()=>store.db.close());
+  app.startBackground({pollMs:25,deliveryMs:10});
+  for (let i=0; i<100 && sent.length<2; i++) await delay(15);
+  assert.deepEqual(sent,['🟡 Test\nAnfrage gesendet','🟢 Test\nAbspielbereit']);
+  assert.equal(store.state(false).recent[0].stage,'ready');
+  assert.equal(store.state(false).requests.length,0);
+});
+
+test('saving a source during an active poll schedules a fresh snapshot immediately', { timeout:3000 }, async t=>{
+  const store = new Store();
+  const seerr = { kind:'Seerr', url:'http://seerr.invalid', key:'old', enabled:true };
+  store.save(seerr);
+  const first = Promise.withResolvers();
+  const keys = [];
+  const app = createApp(store, { transport: async (url, opts) => {
+    keys.push(opts.headers['X-Api-Key']);
+    if (keys.length===1) await first.promise;
+    return Response.json({results:[]});
+  } });
+  const url = await listen(t,app.server);
+  app.server.once('close',()=>store.db.close());
+  app.startBackground();
+  const response = await fetch(url+'/ui/save',{method:'POST',
+    headers:{'content-type':'application/json','x-notifierr':'ui'},body:JSON.stringify({...seerr,key:'new'})});
+  assert.equal(response.status,200);
+  assert.deepEqual(keys,['old']);
+  first.resolve();
+  for (let i=0;i<100 && !store.sync().cursor;i++) await delay(10);
+  assert.deepEqual(keys,['old','new']);
+  assert.ok(store.sync().cursor);
+});
 
 test('loopback HTTP: configure, sync through import, restart with queued webhook, deliver and de-duplicate', async t=>{
   const dir = mkdtempDisposableSync(join(tmpdir(),'notifierr-'));

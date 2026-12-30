@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../lib/store.mjs';
-import { deliver } from '../lib/delivery.mjs';
+import { deliver, message } from '../lib/delivery.mjs';
 import { createApp } from '../server.mjs';
 import { seed } from '../lib/demo.mjs';
 
@@ -10,6 +10,12 @@ const hook = { kind:'Webhook', url:'https://example.invalid/path?secret=private'
 const telegram = { kind:'Telegram', token:'123456:secret-token', chat:'-123',
   events:['downloading','ready'], enabled:true };
 const item = { id:1,media:{title:'Ein Film <&>',type:'movie'} };
+
+test('only confirmed availability is green in Telegram',()=>{
+  for (const [type,marker] of [['imported','🟡'],['approved','🟡'],['failed','🔴'],['declined','🔴'],['ready','🟢']]) {
+    assert.ok(message({...item,type,label:type}).startsWith(marker+' '));
+  }
+});
 
 test('only subscribed events, JSON, ETA in plain Telegram text, secret redaction', async () => {
   const store = new Store();
@@ -27,7 +33,7 @@ test('only subscribed events, JSON, ETA in plain Telegram text, secret redaction
   assert.equal(sent[0].req.headers.Authorization,'Bearer secret-bearer');
   assert.equal(sent[0].req.headers['X-Notifierr-Event-Id'],event.id);
   assert.equal(sent[0].req.redirect,'error');
-  assert.equal(sent[1].body.text,'Ein Film <&>\nDownload gestartet\n42 %\nNoch ca. 3 Min.');
+  assert.equal(sent[1].body.text,'🟡 Ein Film <&>\nDownload gestartet\n42 %\nNoch ca. 3 Min.');
   assert.equal(sent[1].body.chat_id,'-123');
   assert.equal(sent[1].url,'https://api.telegram.org/bot123456:secret-token/sendMessage');
   assert.doesNotMatch(JSON.stringify(store.state(false)),/secret|private/);

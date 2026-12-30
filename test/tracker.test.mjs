@@ -14,6 +14,57 @@ const first = '2026-04-04T20:15:00Z';
 const history = { movieId:17, eventType:'grabbed', downloadId:'job-5', date:first };
 const types = store => store.state(false).events.map(e => e.type).reverse();
 
+test('one imported movie supersedes stale attempts until Seerr confirms availability', () => {
+  const store = new Store();
+  store.save({ kind:'Telegram', token:'1:fake', chat:'-100', events:eventNames, enabled:true });
+  const row = movie(81,2);
+  const importedAt = '2026-04-04T20:45:00Z';
+  const now = Date.parse('2026-04-05T11:49:00Z');
+  const Radarr = { queue:[], history:[
+    ...['failed','obsolete','success'].map(downloadId=>({...history,downloadId})),
+    {...history,downloadId:'failed',eventType:'downloadFailed',date:'2026-04-04T20:16:00Z'},
+    {...history,downloadId:'success',eventType:'downloadFolderImported',date:importedAt}
+  ] };
+  ingest(store,[row],{Radarr},new Map(),true,now);
+  const { requests:[item], events } = store.state(false);
+  assert.equal(item.stage,'imported');
+  assert.equal(item.currentJobId,'success');
+  assert.equal(Object.keys(item.jobs).length,3);
+  assert.equal(Date.parse(events[0].occurredAt),Date.parse(importedAt));
+  assert.equal(Date.parse(events[0].at),now);
+  assert.ok(events.every(e=>e.initialSync && !e.deliveries.length));
+  assert.equal(events.length,7);
+  // Previously saved requests may have an obsolete top-level stage.
+  const saved = store.requests()[0];
+  for (const job of Object.values(saved.jobs)) delete job.inQueue;
+  store.put({...saved,stage:'found'});
+  assert.equal(store.state(false).requests[0].stage,'imported');
+  ingest(store,[row],{Radarr},new Map());
+  assert.equal(store.state(false).events.length,7);
+  row.media.status = 5;
+  ingest(store,[row],{Radarr},new Map());
+  assert.equal(store.state(false).requests.length,0);
+  assert.equal(store.state(false).events[0].type,'ready');
+  assert.equal(store.state(false).events[0].deliveries.length,1);
+});
+
+test('a live retry takes priority over an old download, and a TV import does not hide another episode', () => {
+  for (const type of ['movie','tv']) {
+    const store = new Store();
+    const row = { ...movie(1,2),type };
+    const job = type === 'movie' ? {movieId:17} : {seriesId:17};
+    const arr = {history:[],queue:[{...job,downloadId:'stale',status:'downloading'}]};
+    const poll = () => ingest(store,[row],{Radarr:arr,Sonarr:arr},new Map());
+    poll();
+    arr.queue = [{...job,downloadId:'live',status:'downloading',size:100,sizeleft:70}];
+    poll();
+    assert.equal(store.state(false).requests[0].currentJobId,'live');
+    arr.history = [{...job,downloadId:'stale',eventType:'downloadFolderImported'}];
+    poll();
+    assert.equal(store.state(false).requests[0].stage,type === 'movie' ? 'imported' : 'downloading');
+  }
+});
+
 function fixture() {
   const store = new Store();
   for (const kind of sources) store.save({ kind, url:'http://' + kind.toLowerCase() + '.invalid', key:'key', enabled:true });
@@ -129,6 +180,17 @@ test('TV waits for requested seasons and selected quality, rejects unrelated sea
 test('no estimated time without a valid signal', () => {
   assert.equal(seconds('1.01:02:09'),90129);
   for (const value of ['unknown',null,'00:00:00',undefined]) assert.equal(seconds(value),null);
+});
+
+test('overview keeps new results for 24 hours, excludes initial completions and retains the history', () => {
+  const store = new Store();
+  const completed = id => ({...movie(id,2),media:{status:5}});
+  ingest(store,[completed(1)],{},new Map(),true);
+  ingest(store,[completed(2)],{},new Map(),false,Date.now()-25*3600000);
+  ingest(store,[completed(3),movie(4,4),movie(5,3)],{},new Map());
+  const view = store.state(false);
+  assert.deepEqual(view.recent.map(i => [i.id,i.stage]),[[5,'declined'],[4,'failed'],[3,'ready']]);
+  assert.equal(view.events.filter(e=>e.type==='ready').length,3);
 });
 
 test('more than one page of new Seerr requests after downtime', async () => {

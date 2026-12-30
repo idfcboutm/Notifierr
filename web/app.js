@@ -1,6 +1,9 @@
 const $ = selector => document.querySelector(selector);
 const dialog = $('dialog');
 let data, version, filter = '', term = '', selected, busy = false, toastTimer, returnTo;
+let group = 'all';
+const groups = { all:'Alle', working:'In Arbeit', ready:'Bereit', problem:'Fehler' };
+const tone = stage => stage === 'ready' ? 'ready' : ['failed','declined'].includes(stage) ? 'problem' : 'working';
 const pages = { overview: 'Übersicht', history: 'Verlauf', sources: 'Quellen', hooks: 'Webhooks', telegram: 'Telegram' };
 const descriptions = {
   Seerr: 'Anfragen, Freigaben und Verfügbarkeit in Jellyfin',
@@ -10,6 +13,14 @@ const descriptions = {
 };
 const states = { sent: 'Zugestellt', simulated: 'Simuliert', pending: 'Ausstehend', error: 'Fehler', cancelled: 'Abgebrochen' };
 const paths = {
+  ready: '<circle cx="12" cy="12" r="9.5"/><path d="M10 8v8l6-4Z" fill="currentColor" stroke-width="1"/>',
+  problem: '<path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3ZM12 9v4m0 4h.01" stroke-width="2.1"/>',
+  working: '<path d="M5 3h14M5 21h14M7 3v4l5 5-5 5v4M17 3v4l-5 5 5 5v4M9 19h6"/>',
+  pause: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6" stroke-width="2.6"/>',
+  approved: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 14l3 3 5-6"/>',
+  found: '<circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2" fill="currentColor"/>',
+  downloaded: '<path d="M4 13v6q0 2 2 2h12q2 0 2-2v-6M6 8l4 4 8-9"/>',
+  waiting: '<path d="M7 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2"/><circle cx="16" cy="16" r="6"/><path d="M16 13v3l2 1"/>',
   overview: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   history: '<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2"/>',
   sources: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.2M7 17.5h.2"/>',
@@ -48,10 +59,11 @@ const title = (name, count) => `<h2>${esc(name)}${count == null ? '' : ` <span c
 const mediaType = m => (m.type === 'movie' ? 'Film' : 'Serie') +
   (m.seasons?.length ? ' · Staffel ' + m.seasons.join(', ') : '') + (m.is4k ? ' · 4K' : '');
 const eventIcons = {
-  requested: 'plus', approved: 'check', searching: 'search', found: 'search', downloading: 'download',
-  progress: 'download', downloaded: 'check', importing: 'import', imported: 'import',
-  ready: 'play', failed: 'warn', declined: 'close'
+  requested: 'working', approved: 'approved', searching: 'search', found: 'found', downloading: 'download',
+  progress: 'download', downloaded: 'downloaded', importing: 'import', imported: 'waiting',
+  ready: 'ready', failed: 'problem', declined: 'problem'
 };
+const statusIcon = stage => `<span class="symbol tone-${tone(stage)}">${ico(eventIcons[stage])}</span>`;
 
 function cover(item) {
   if (!item.art) return `<span class="cover fallback">${ico(item.media.type === 'movie' ? 'film' : 'tv')}</span>`;
@@ -73,34 +85,39 @@ function cover(item) {
 
 function status(item) {
   const jobs = Object.values(item.jobs);
-  const remaining = jobs.filter(j => j.stage !== 'imported');
-  const job = remaining.find(j => j.stage === 'downloading' && !j.paused) ||
-    remaining.find(j => j.stage !== 'failed') || jobs.at(-1);
+  const job = item.closed ? null : item.jobs[item.currentJobId] ?? (jobs.length === 1 ? jobs[0] : undefined);
   const stage = job?.stage || item.stage;
   const stale = job && !data.demo && Date.now() - job.updated > 90000 && stage === 'downloading';
   const percent = job?.percent;
   const eta = !stale && !job?.paused && job?.etaSeconds > 0 ? Math.ceil(job.etaSeconds / 60) : null;
   let label = job?.paused ? 'Pausiert' : stage === 'downloading' ? 'Download' : data.labels[stage];
   if (stale) label = 'Letzter Stand';
-  if (jobs.length > 1) label += ` · ${jobs.indexOf(job)+1}/${jobs.length}`;
-  return `<span class="status ${stage}">
-    <span class="line">${ico(eventIcons[stage])}${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
+  if (item.media.type === 'tv' && jobs.length > 1 && job) {
+    const count = jobs.filter(j => j.stage === 'imported').length;
+    if (count) label += ` · ${count}/${jobs.length}${stage === 'imported' ? '' : ' importiert'}`;
+  }
+  const note = item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
+    stage === 'imported' ? 'Warte auf Seerr' : 'Restzeit offen';
+  return `<span class="status ${stage} tone-${tone(stage)}">
+    <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : eventIcons[stage])}</span>
+    <span class="status-copy"><span class="line">${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
     ${percent != null && stage === 'downloading' ? `<progress max="100" value="${percent}" aria-label="Download"></progress>` : ''}
-    </span><span class="eta">${eta ? ico('clock') + 'ca. ' + eta + ' Min.' : '<span>Restzeit offen</span>'}</span>`;
+    </span></span><span class="eta tone-${tone(stage)}">${eta ? ico('clock') + 'ca. ' + eta + ' Min.' : note}</span>`;
 }
 
 function activeRow(item) {
   return action('request', item.id, `<span class="media">${cover(item)}<span><strong>${esc(item.media.title)}</strong>
     <small>${esc(mediaType(item.media))}</small></span></span>
-    ${status(item)}${ico('next')}`, 'active-row');
+    ${status(item)}${ico('next')}`, 'active-row tone-' + tone(item.stage));
 }
-function entry(e, compact) {
+function entry(e, compact, attempts) {
   const error = e.deliveries.some(d => d.status === 'error');
-  return action('event', e.id, `<span class="symbol ${e.type}">${ico(eventIcons[e.type])}</span>
+  const attempt = attempts?.get(e.download?.id);
+  return action('event', e.id, `${statusIcon(e.type)}
     <span class="entry-copy"><strong>${esc(e.label)}${e.type === 'progress' ? ' · '+e.download.percent+' %' : ''}</strong>
-    <small>${esc(e.media.title)}${e.download?.episodes?.length ? ' · '+esc(e.download.episodes.join(', ')) : ''} · ${esc(e.source)}</small></span>
+    <small>${attempt ? 'Versuch '+attempt : esc(e.media.title)}${e.download?.episodes?.length ? ' · '+esc(e.download.episodes.join(', ')) : ''} · ${esc(e.source)}</small></span>
     ${error ? '<span class="error">Versandfehler</span>' : ''}
-    <time>${compact && date(e.at) === date(Date.now()) ? '' : date(e.at)+' '}${time(e.at)}</time>${ico('next')}`, 'entry');
+    <time>${compact && date(e.at) === date(Date.now()) ? '' : date(e.at)+' '}${time(e.at)}</time>${ico('next')}`, 'entry tone-' + tone(e.type));
 }
 function heading(button = '') {
   return `<header><h1>${pages[current()]}</h1>${button}</header>`;
@@ -108,24 +125,47 @@ function heading(button = '') {
 function targetIcon(c) {
   return `<span class="symbol ${c.kind.toLowerCase()}">${ico(c.kind === 'Telegram' ? 'telegram' : 'hooks')}</span>`;
 }
+function pollInfo() {
+  if (data.demo || !get('Seerr')?.enabled) return '';
+  const interval = data.poll?.seconds ?? 15;
+  const last = data.sync.cursor?.at;
+  const late = last && Date.now() - last > 3 * interval * 1000;
+  const issue = data.poll?.failed || data.sync.Seerr?.error;
+  const label = issue ? 'Abruf fehlgeschlagen' : late ? 'Abruf verzögert' :
+    data.poll?.running ? 'Abruf läuft' : `Automatisch alle ${interval} s`;
+  const stamp = last ? new Date(last).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '';
+  return `<small class="sync-time ${issue || late ? 'error' : ''}">${label}${stamp ? ' · Stand '+stamp : ''}</small>`;
+}
+function requestTable(connected) {
+  const rows = [...data.requests, ...(data.recent || [])].sort((a,b) => b.updated - a.updated || b.id - a.id);
+  const filtered = group === 'all' ? rows : rows.filter(i => tone(i.stage) === group);
+  const filters = Object.entries(groups).map(([key,label]) => {
+    const count = key === 'all' ? rows.length : rows.filter(i => tone(i.stage) === key).length;
+    return action('group', key, `${key === 'all' ? '' : ico(key)}${label} <b>${count}</b>`,
+      'group tone-' + key, `aria-pressed="${group === key}"`);
+  }).join('');
+  return `<section>
+    <div class="section-head request-heading">${title('Anfragen')}${pollInfo()}</div>
+    ${rows.length ? `<div class="groups" role="group" aria-label="Anfragen nach Status filtern">${filters}</div>` : ''}
+    ${filtered.length ? `<div class="panel active">
+      <div class="labels"><span>Titel</span><span>Status</span><span>Zeit</span></div>
+      ${filtered.map(activeRow).join('')}</div>` :
+      rows.length ? `<p class="panel empty">Keine Anfragen mit diesem Status.</p>` :
+      `<div class="panel empty"><strong>${connected ? 'Keine laufenden Anfragen' : 'Seerr verbinden'}</strong>
+      <p>${connected ? 'Neue Anfragen erscheinen hier automatisch.' : 'Verbinde zuerst Seerr, um deine Filme und Serien zu verfolgen.'}</p>
+      ${!connected ? '<a href="#sources" class="primary">Quellen einrichten</a>' : ''}</div>`}
+    ${data.recent?.length ? '<small class="retention">Abgeschlossene Anfragen bleiben 24 Stunden sichtbar.</small>' : ''}
+  </section>`;
+}
 function overview() {
   const targets = data.configs.filter(c => c.events);
   const errors = data.sources.filter(s => data.sync[s]?.error || data.sync[s]?.warning);
   const connected = get('Seerr')?.enabled;
-  const last = data.sync.cursor?.at;
   return heading(data.demo ? action('simulate', '', ico('step') + 'Schritt simulieren', 'primary')
     : connected ? action('sync', '', ico('refresh')+'Aktualisieren') : '') +
     (errors.length ? `<a class="alert" href="#sources">${ico('warn')}${errors.join(', ')} prüfen ${ico('arrow')}</a>` : '') +
-    `<section><div class="section-head">${title('Laufende Anfragen', data.requests.length)}
-    ${last ? `<small>Stand ${time(last)} Uhr</small>` : ''}</div>
-    ${data.requests.length ? `<div class="panel active">
-      <div class="labels"><span>Titel</span><span>Fortschritt</span><span>Restzeit</span></div>
-      ${data.requests.map(activeRow).join('')}</div>` :
-      `<div class="panel empty"><strong>${connected ? 'Keine laufenden Anfragen' : 'Seerr verbinden'}</strong>
-      <p>${connected ? 'Neue Anfragen erscheinen hier automatisch.' : 'Verbinde zuerst Seerr, um deine Filme und Serien zu verfolgen.'}</p>
-      ${!connected ? '<a href="#sources" class="primary">Quellen einrichten</a>' : ''}</div>`}
-    </section>
-    <div class="columns"><section>
+    requestTable(connected) +
+    `<div class="columns"><section>
       <div class="section-head">${title('Letzte Ereignisse')}<a href="#history">Verlauf ${ico('arrow')}</a></div>
       <div class="panel">${data.events.slice(0,5).map(e => entry(e,true)).join('') || '<p class="empty">Noch keine Ereignisse.</p>'}</div>
     </section>
@@ -203,10 +243,10 @@ function render() {
     [...document.querySelectorAll('#page [data-action]')].find(b => b.dataset.id === actionId && b.dataset.action === command)?.focus({ preventScroll: true });
   }
 }
-function modal(heading, html) {
+function modal(heading, html, stage) {
   selected = null;
   if (!dialog.open) returnTo = document.activeElement;
-  dialog.innerHTML = `<div class="modal-head"><h2 id="modal-heading">${esc(heading)}</h2>
+  dialog.innerHTML = `<div class="modal-head"><h2 id="modal-heading" class="${stage ? 'tone-'+tone(stage) : ''}">${stage ? statusIcon(stage) : ''}${esc(heading)}</h2>
     ${action('close','',ico('close'),'close','aria-label="Schließen"')}</div>
     <div class="modal-body">${html}</div>`;
   if (!dialog.open) dialog.showModal();
@@ -215,13 +255,20 @@ function modal(heading, html) {
 }
 function showRequest(id) {
   const events = data.events.filter(e => e.requestId === id);
-  const item = data.requests.find(i => i.id === id);
+  const item = data.requests.find(i => i.id === id) || data.recent?.find(i => i.id === id);
   const media = item?.media || events[0]?.media;
   if (!media) return dialog.close();
+  const attempts = new Map();
+  if (media.type === 'movie') {
+    const ids = item ? Object.keys(item.jobs) :
+      [...new Set(events.toReversed().map(e => e.download?.id).filter(Boolean))];
+    if (ids.length > 1) ids.forEach((key, index) => attempts.set(key, index + 1));
+  }
   modal(media.title, `<div class="section-head"><small>${esc(mediaType(media))} · Anfrage #${id}</small>
-    ${item && data.demo ? action('simulate', id, ico('step')+'Schritt simulieren') : ''}</div>
+    ${item && !item.closed && data.demo ? action('simulate', id, ico('step')+'Schritt simulieren') : ''}</div>
     ${item ? `<div class="detail-state">${status(item)}</div>` : ''}
-    ${events.map(e => entry(e,false)).join('') || '<p>Keine Ereignisse im aktuellen Verlauf.</p>'}`);
+    ${events.some(e => e.initialSync) ? '<small>Beim ersten Abruf übernommen. Die Uhrzeit des Ereignisses steht, falls bekannt, in den Details.</small>' : ''}
+    ${events.map(e => entry(e,false,attempts)).join('') || '<p>Keine Ereignisse im aktuellen Verlauf.</p>'}`);
   selected = { kind:'request', id };
 }
 function showEvent(id) {
@@ -229,13 +276,15 @@ function showEvent(id) {
   if (!event) return dialog.close();
   const { deliveries, preview, ...payload } = event;
   modal(event.label, `<strong>${esc(event.media.title)}</strong>
-    <small>${esc(event.source)} · ${new Date(event.at).toLocaleString('de-DE')}</small>
+    <small>${esc(event.source)} · ${event.type === 'requested' ? 'Angefragt' : 'Erfasst'} am ${new Date(event.at).toLocaleString('de-DE')}</small>
+    ${event.occurredAt ? `<small>Zeitpunkt laut ${esc(event.source)} · ${new Date(event.occurredAt).toLocaleString('de-DE')}</small>` : ''}
+    ${event.initialSync ? '<small>Beim ersten Abruf übernommen. Dafür wurde keine Nachricht gesendet.</small>' : ''}
     ${event.detail ? `<p>${esc(event.detail)}</p>` : ''}
     <h3>Zustellung</h3>${deliveries.map(d => `<div class="delivery-row">
     <span>${esc(d.name)}</span><span class="${d.status}">${states[d.status]}${d.error ? ' · '+esc(d.error) : ''}</span></div>`).join('') || '<small>Kein Versand für dieses Ereignis.</small>'}
     <h3>Telegram-Vorschau</h3><pre>${esc(preview)}</pre>
     <details><summary>Webhook-JSON ansehen</summary><pre>${esc(JSON.stringify(payload, null, 2))}</pre></details>
-    ${action('request',event.requestId,'Zum Anfrageverlauf', 'button')}`);
+    ${action('request',event.requestId,'Zum Anfrageverlauf', 'button')}`, event.type);
   selected = { kind:'event', id };
 }
 
@@ -305,7 +354,7 @@ function toast(text, error = false) {
   toastTimer = setTimeout(() => { box.className = ''; }, 4000);
 }
 async function api(path, body) {
-  const response = await fetch('/ui/' + path, body === undefined ? {} : {
+  const response = await fetch('/ui/' + path, body === undefined ? { signal: AbortSignal.timeout(12000) } : {
     method:'POST', headers:{ 'Content-Type':'application/json', 'X-Notifierr':'ui' }, body: JSON.stringify(body)
   });
   const result = await response.json();
@@ -313,20 +362,30 @@ async function api(path, body) {
   return result;
 }
 let generation = 0;
+let loading = false;
 async function load(force = false) {
+  if (loading && !force) return;
+  loading = true;
   const seq = ++generation;
   try {
     const next = await api('state');
     if (seq !== generation) return;
     $('#offline').hidden = true;
     const hash = JSON.stringify(next);
-    if (!force && (hash === version || (dialog.open && !selected) || ['INPUT','SELECT'].includes(document.activeElement.tagName))) return;
+    if (!force && ((dialog.open && !selected) || ['INPUT','SELECT'].includes(document.activeElement.tagName))) return;
+    if (!force && hash === version) {
+      const stamp = $('.sync-time');
+      if (stamp) stamp.outerHTML = pollInfo();
+      return;
+    }
     version = hash;
     data = next;
     render();
     if (dialog.open && selected) refreshDetails();
   } catch {
-    $('#offline').hidden = false;
+    if (seq === generation) $('#offline').hidden = false;
+  } finally {
+    if (seq === generation) loading = false;
   }
 }
 async function run(button, task) {
@@ -344,6 +403,11 @@ document.addEventListener('click', event => {
   const btn = event.target.closest('[data-action]');
   if (!btn) return;
   const { action: cmd, id } = btn.dataset;
+  if (cmd === 'group') {
+    group = id;
+    render();
+    return;
+  }
   if (cmd === 'close') return dialog.close();
   if (cmd === 'edit') return edit(id);
   if (cmd === 'request') return showRequest(Number(id));
@@ -397,4 +461,5 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0,0);
 });
 await load();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !busy) load(); });
 setInterval(() => { if (!document.hidden && !busy) load(); }, 5000);
