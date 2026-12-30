@@ -52,6 +52,7 @@ const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({
 const esc = escapeHTML;
 const current = () => Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const time = at => new Date(at).toLocaleTimeString('de-DE', { hour:'2-digit', minute:'2-digit' });
+const clock = at => new Date(at).toLocaleTimeString('de-DE', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
 const date = at => new Date(at).toLocaleDateString('de-DE', { day:'2-digit', month:'2-digit' });
 const get = id => data.configs.find(c => c.id === id);
 const action = (cmd, value, text, cls = 'button', attrs = '') =>
@@ -96,7 +97,14 @@ function cover(item) {
   </svg>`;
 }
 
-function status(item) {
+const canRecheck = item => !data.demo && get('Seerr')?.enabled && !item.closed && item.stage === 'imported';
+function checkButton(item, compact = false) {
+  const label = compact ? 'Seerr prüfen' : 'Seerr erneut prüfen';
+  return action('recheck', item.id, ico('refresh') + `<span>${label}</span>`,
+    compact ? 'recheck compact' : 'recheck button',
+    `aria-label="${label} für ${esc(item.media.title)} · ${esc(mediaType(item.media))}"`);
+}
+function status(item, inTable = false) {
   const jobs = Object.values(item.jobs);
   const job = item.closed ? null : item.jobs[item.currentJobId] ?? (jobs.length === 1 ? jobs[0] : undefined);
   const stage = job?.stage || item.stage;
@@ -109,21 +117,25 @@ function status(item) {
     const count = jobs.filter(j => j.stage === 'imported').length;
     if (count) label += ` · ${count}/${jobs.length}${stage === 'imported' ? '' : ' importiert'}`;
   }
-  const waiting = get('Jellyfin')?.enabled ?
-    (data.sync.Jellyfin?.error ? 'Jellyfin prüfen' : 'Warte auf Jellyfin') : 'Warte auf Seerr';
+  const waiting = !get('Seerr')?.enabled && !data.demo ? 'Seerr deaktiviert' : get('Jellyfin')?.enabled ?
+    (data.sync.Jellyfin?.error ? 'Jellyfin prüfen' : 'Warte auf Jellyfin') :
+    data.sync.Seerr?.error ? 'Seerr-Abruf fehlgeschlagen' : 'Warte auf Seerr';
   const note = item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
     stage === 'imported' ? waiting : 'Restzeit offen';
-  return `<span class="status ${stage} tone-${tone(stage)}">
+  return `<span class="status ${stage} tone-${tone(stage)}" ${inTable ? `id="status-${item.id}"` : ''}>
     <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : eventIcons[stage])}</span>
     <span class="status-copy"><span class="line">${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
     ${percent != null && stage === 'downloading' ? `<progress max="100" value="${percent}" aria-label="Download"></progress>` : ''}
-    </span></span><span class="eta tone-${tone(stage)}">${eta ? ico('clock') + 'ca. ' + eta + ' Min.' : note}</span>`;
+    </span></span><span class="eta tone-${tone(stage)}">${eta ? ico('clock') + 'ca. ' + eta + ' Min.' : note}
+    ${inTable && canRecheck(item) ? checkButton(item, true) : ''}</span>`;
 }
 
 function activeRow(item) {
-  return action('request', item.id, `<span class="media">${cover(item)}<span><strong>${esc(item.media.title)}</strong>
-    <small>${esc(mediaType(item.media))}</small></span></span>
-    ${status(item)}${ico('next')}`, 'active-row tone-' + tone(item.stage));
+  const title = `${cover(item)}<span><strong>${esc(item.media.title)}</strong>
+    <small>${esc(mediaType(item.media))}</small></span>`;
+  return `<div class="active-row tone-${tone(item.stage)}" data-id="${item.id}">
+    ${action('request', item.id, title, 'media open-request', `aria-describedby="status-${item.id}"`)}
+    ${status(item, true)}${ico('next')}</div>`;
 }
 function entry(e, compact, attempts) {
   const error = e.deliveries.some(d => d.status === 'error');
@@ -149,7 +161,7 @@ function pollInfo() {
   const issue = data.poll?.failed || data.sync.Seerr?.error;
   const label = issue ? 'Abruf fehlgeschlagen' : late ? 'Abruf verzögert' :
     data.poll?.running ? 'Abruf läuft' : `Automatisch alle ${interval} s`;
-  const stamp = last ? new Date(last).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '';
+  const stamp = last ? clock(last) : '';
   return `<small class="sync-time ${issue || late ? 'error' : ''}">${label}${stamp ? ' · Stand '+stamp : ''}</small>`;
 }
 function requestTable(connected) {
@@ -269,7 +281,7 @@ function modal(heading, html, stage) {
   else dialog.querySelector('.close').focus();
   dialog.scrollTop = 0;
 }
-function availabilityTiming(events) {
+function availabilityTiming(events, manual) {
   const ready = events.find(e => e.type === 'ready');
   const imported = events.find(e => e.type === 'imported');
   if (!ready || !imported || ready.initialSync || imported.initialSync) return '';
@@ -278,14 +290,26 @@ function availabilityTiming(events) {
   if (!(end > start)) return '';
   const seconds = Math.round((end - start) / 1000);
   const elapsed = seconds < 60 ? `${seconds} Sek.` : `${Math.floor(seconds / 60)} Min. ${seconds % 60} Sek.`;
-  const clock = t => new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  return `<small class="timing">Letzte Importmeldung um ${clock(start)} Uhr · ${esc(ready.source)} bestätigte die Verfügbarkeit um ${clock(end)} Uhr (${elapsed} später).</small>`;
+  return `<small class="timing">Letzte Importmeldung um ${clock(start)} Uhr · ${esc(ready.source)} bestätigte die Verfügbarkeit${manual ? ' bei der manuellen Prüfung' : ''} um ${clock(end)} Uhr (${elapsed} später).</small>`;
 }
-function showRequest(id) {
+function seerrNote(item, error) {
+  if (!item || data.demo) return '';
+  const check = item.seerrCheck;
+  if (!canRecheck(item) && !check?.ready) return '';
+  const hint = item.media.type === 'tv' ?
+    'Sonarr meldet importierte Downloads. Seerr hat die angefragten Staffeln noch nicht vollständig bestätigt.' :
+    'Radarr hat die Datei importiert. Seerr hat den Film noch nicht als verfügbar bestätigt.';
+  const message = check ? `Manuell geprüft am ${date(check.at)} um ${clock(check.at)} Uhr · ${check.detail}` : hint;
+  return `<div class="seerr-note"><small role="status" class="${error ? 'error' : ''}">${esc(error || message)}</small>
+    ${canRecheck(item) ? checkButton(item) : ''}</div>`;
+}
+function showRequest(id, checkError) {
   const events = data.events.filter(e => e.requestId === id);
   const item = data.requests.find(i => i.id === id) || data.recent?.find(i => i.id === id);
   const media = item?.media || events[0]?.media;
   if (!media) return dialog.close();
+  if (item?.closed) checkError = null;
+  const timing = availabilityTiming(events, item?.seerrCheck?.ready);
   const check = get('Jellyfin')?.enabled && item?.libraryCheck;
   const libraryNote = check && (!item.closed || check.ready) ?
     `<small>Jellyfin · ${time(check.at)} Uhr · ${esc(check.detail)}</small>` : '';
@@ -298,11 +322,12 @@ function showRequest(id) {
   modal(media.title, `<div class="section-head"><div class="media">${data.demo ? '' : cover({ id,media })}<small>${esc(mediaType(media))} · Anfrage #${id}</small></div>
     ${item && !item.closed && data.demo ? action('simulate', id, ico('step')+'Schritt simulieren') : ''}</div>
     ${item ? `<div class="detail-state">${status(item)}</div>` : ''}
+    ${timing ? '' : seerrNote(item, checkError)}
     ${libraryNote}
-    ${availabilityTiming(events)}
+    ${timing}
     ${events.some(e => e.initialSync) ? '<small>Beim ersten Abruf übernommen. Die Uhrzeit des Ereignisses steht, falls bekannt, in den Details.</small>' : ''}
     ${events.map(e => entry(e,false,attempts)).join('') || '<p>Keine Ereignisse im aktuellen Verlauf.</p>'}`);
-  selected = { kind:'request', id };
+  selected = { kind:'request', id, checkError };
 }
 function showEvent(id) {
   const event = data.events.find(e => e.id === id);
@@ -326,7 +351,7 @@ function refreshDetails() {
   const focused = document.activeElement;
   const expanded = !!dialog.querySelector('details[open]');
   const { kind, id } = selected;
-  if (kind === 'request') showRequest(id);
+  if (kind === 'request') showRequest(id, selected.checkError);
   else showEvent(id);
   if (!dialog.open) return;
   if (expanded) dialog.querySelector('details').open = true;
@@ -458,6 +483,24 @@ document.addEventListener('click', event => {
       <div class="buttons">${action('edit',id,'Abbrechen')}${action('delete',id,'Jetzt entfernen','danger')}</div>`);
   }
   run(btn, async () => {
+    if (cmd === 'recheck') {
+      const requestId = Number(id);
+      const item = data.requests.find(i => i.id === requestId);
+      const here = () => dialog.open && selected?.kind === 'request' && selected.id === requestId;
+      try {
+        const result = await api('recheck-seerr', { id:requestId });
+        if (here()) selected.checkError = null;
+        await load(true);
+        if (!here()) toast(`${item.media.title} · ${result.detail}`);
+      } catch (error) {
+        const note = here() && dialog.querySelector('.seerr-note small');
+        if (!note) throw error;
+        note.classList.add('error');
+        selected.checkError = 'Prüfung fehlgeschlagen. ' + error.message;
+        note.textContent = selected.checkError;
+      }
+      return;
+    }
     if (cmd === 'test') {
       const result = await api('test',{ id });
       return toast(result.simulated ? 'Test simuliert · Kein Netzwerkzugriff' :

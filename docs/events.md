@@ -23,6 +23,10 @@ An import confirms that Radarr or Sonarr processed a file. The request remains o
 
 Without a direct Jellyfin connection, Seerr provides the availability status. For imported items awaiting confirmation, Notifierr also checks Seerr media details about once a minute.
 
+Select **Seerr prüfen** in the overview or **Seerr erneut prüfen** in the request details to check a single import immediately. Notifierr reads the current request from Seerr and, if needed, fetches the movie or series details without waiting for the next scheduled check. For a partially available series, each requested season must be available in the requested quality. The import counter tracks download jobs, which may contain multiple episodes.
+
+This action reads Seerr's current data. It does not force a library scan. An unchanged result or a failed check leaves the import in place and sends no notification. A new confirmation uses the usual `ready` notification settings.
+
 ### Direct Jellyfin checks
 
 With Jellyfin enabled, Notifierr checks open requests with at least one confirmed import every 10 seconds. The first successful check records existing matches without sending retrospective notifications. Request details show the latest check result.

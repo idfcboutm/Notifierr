@@ -122,6 +122,20 @@ strong, small, h2, p, .copy, .delivery-row, .entry-copy { overflow-wrap: anywher
 .labels { padding-block: 14px; border-bottom: 1px solid var(--line); background: #1b212e }
 .active-row + .active-row, .entry + .entry { border-top: 1px solid var(--line) }
 .active-row:hover, .entry:hover { background: var(--hover) }
+.active-row { position: relative }
+.open-request::after { content: ""; position: absolute; inset: 0 }
+.open-request:focus-visible { outline: none }
+.open-request:focus-visible::after { outline: 3px solid var(--mint); outline-offset: -3px }
+.eta:has(.recheck) { flex-direction: column; align-items: flex-start; gap: 5px }
+.recheck { position: relative; flex: none }
+.recheck.compact {
+  color: var(--working); font-size: .82rem; font-weight: 600; gap: 6px;
+  min-height: 36px; padding: 5px 9px; border: 1px solid #625739; border-radius: 8px;
+}
+.recheck.compact:hover { background: var(--tone-bg) }
+.recheck[aria-busy] span { display: none }
+.recheck[aria-busy]::after { content: "Prüfe …" }
+.seerr-note { display: flex; align-items: center; gap: 14px; margin: 14px 0 }
 .media { gap: 17px; min-width: 0 }
 .media span { min-width: 0 }
 .media strong { font-size: 1.04rem; letter-spacing: -.012em }
@@ -228,7 +242,8 @@ fieldset { margin: 12px 0; padding: 10px 0; min-width: 0; border: 0 }
 .choices { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 12px }
 fieldset small, form .error:not(:empty) { margin-top: 12px }
 #toast { display: none; position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #303b50; border-radius: 10px; padding: 13px 20px; max-width: 90vw; width: max-content; overflow-wrap: anywhere }
-#toast.show { display: block }
+#toast.show { display: block; pointer-events: none }
+dialog[open] + #toast.show { display: none }
 @media (max-width: 1160px) {
   :root { --side: 194px; --pad: 18px }
   aside { padding-inline: 10px }
@@ -286,6 +301,8 @@ fieldset small, form .error:not(:empty) { margin-top: 12px }
   .active-row > .icon { grid-area: next }
   .active-row .status { grid-area: status; font-size: .86rem }
   .active-row .eta { grid-area: eta; font-size: .83rem }
+  .seerr-note { align-items: flex-start; flex-direction: column; gap: 10px }
+  .recheck.compact { min-height: 42px }
   .line { gap: 5px }
   .line b { font-size: .83rem }
   progress { margin-top: 6px }
@@ -306,6 +323,7 @@ fieldset small, form .error:not(:empty) { margin-top: 12px }
   nav a { font-size: .7rem }
   nav { gap: 1px }
   .eta .icon { display: none }
+  .eta .recheck .icon { display: block }
   .line { flex-wrap: wrap }
   .primary, .button, .danger { padding-inline: 8px }
 }

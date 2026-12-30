@@ -4,7 +4,7 @@ import { createSessions } from './lib/sessions.mjs';
 import { Store } from './lib/store.mjs';
 import { Invalid, sources } from './lib/config.mjs';
 import { snapshot } from './lib/sources.mjs';
-import { sync } from './lib/tracker.mjs';
+import { recheckSeerr, sync } from './lib/tracker.mjs';
 import { checkJellyfin } from './lib/jellyfin.mjs';
 import { createPosters } from './lib/posters.mjs';
 import { send, deliver, message } from './lib/delivery.mjs';
@@ -37,6 +37,7 @@ async function body(req) {
 export function createApp(store, { demo = false, password, transport } = {}) {
   const sessions = password ? createSessions(password) : null;
   const posters = createPosters(store, { demo, transport });
+  const seerrChecks = new Map();
   let polling, syncTimer, deliveryTimer, rerun = false, pollError = false;
   let libraryTimer, checking;
   const library = () => {
@@ -159,6 +160,13 @@ export function createApp(store, { demo = false, password, transport } = {}) {
         return reply(200, {});
       }
       if (path === '/ui/simulate' && demo) return reply(200, { id: await simulate(store, data.id) });
+      if (path === '/ui/recheck-seerr' && !demo) {
+        const { id } = data;
+        if (!seerrChecks.has(id)) {
+          seerrChecks.set(id, recheckSeerr(store, id, transport).finally(() => seerrChecks.delete(id)));
+        }
+        return reply(200, await seerrChecks.get(id));
+      }
       if (path === '/ui/sync' && !demo) {
         await poll();
         await library();
