@@ -47,10 +47,12 @@ The **Quellen** page accepts one instance of each service. Each connection requi
 | Seerr | Required. Supplies requests, approval decisions and availability. API key permissions determine which requests are visible. |
 | Radarr | Tracks movie searches, downloads and imports. |
 | Sonarr | Tracks series searches, episode downloads and imports. |
-| SABnzbd | Adds progress and time estimates to matching Radarr or Sonarr downloads. |
+| SABnzbd | Adds progress, ETA, free space estimates and disk alerts to matching Radarr or Sonarr downloads. |
 | Jellyfin | Checks the library directly after import. The connection test reads one library entry. |
 
 **Verbindung testen** checks a saved connection. Saving a source triggers a sync when Seerr is enabled.
+
+With SABnzbd connected, request and download-start messages include a [storage estimate](docs/events.md#storage-checks). Before a release is selected, the movie estimate uses 10 GiB for standard requests and 40 GiB for 4K. Check **Speicherwarnung** in each Telegram or webhook destination to receive alerts about low space and interrupted downloads. Existing destinations subscribed to **Fehler** get this filter once on upgrade. You can turn it off independently.
 
 > [!IMPORTANT]
 > The first successful sync records the latest 50 requests without sending notifications. The dashboard timestamp confirms that this initial sync has finished. Removing the Seerr source clears local requests and event history.

@@ -3,7 +3,8 @@ const dialog = $('dialog');
 let data, version, filter = '', term = '', selected, busy = false, toastTimer, returnTo;
 let group = 'all';
 const groups = { all:'Alle', working:'In Arbeit', ready:'Bereit', problem:'Fehler' };
-const tone = stage => stage === 'ready' ? 'ready' : ['failed','declined'].includes(stage) ? 'problem' : 'working';
+const tone = stage => stage === 'ready' ? 'ready' : ['failed','declined','storage'].includes(stage) ? 'problem' : 'working';
+const requestTone = item => item.jobs[item.currentJobId]?.spaceAlert === 'stopped' ? 'problem' : tone(item.stage);
 const pages = { overview: 'Übersicht', history: 'Verlauf', sources: 'Quellen', hooks: 'Webhooks', telegram: 'Telegram' };
 const descriptions = {
   Seerr: 'Anfragen, Freigaben und gemeldete Verfügbarkeit',
@@ -63,7 +64,7 @@ const mediaType = m => (m.type === 'movie' ? 'Film' : 'Serie') +
 const eventIcons = {
   requested: 'working', approved: 'approved', searching: 'search', found: 'found', downloading: 'download',
   progress: 'download', downloaded: 'downloaded', importing: 'import', imported: 'waiting',
-  ready: 'ready', failed: 'problem', declined: 'problem'
+  ready: 'ready', failed: 'problem', declined: 'problem', storage: 'problem'
 };
 const statusIcon = stage => `<span class="symbol tone-${tone(stage)}">${ico(eventIcons[stage])}</span>`;
 
@@ -121,7 +122,9 @@ function status(item, inTable = false) {
   const percent = job?.percent;
   const eta = !stale && !job?.paused && job?.etaSeconds > 0 ? Math.ceil(job.etaSeconds / 60) : null;
   let label = job?.paused ? 'Pausiert' : stage === 'downloading' ? 'Download' : data.labels[stage];
-  if (stale) label = 'Letzter Stand';
+  if (stale && !job.paused) label = 'Letzter Stand';
+  if (job?.spaceAlert === 'stopped') label = 'Angehalten';
+  if (job?.spaceAlert === 'failed') label = 'Speicherfehler';
   if (stage === 'file') label = 'Datei vorhanden';
   const ep = item.episodes;
   const dated = ep && ep.undated < ep.total;
@@ -137,23 +140,24 @@ function status(item, inTable = false) {
   const waiting = !get('Seerr')?.enabled && !data.demo ? 'Seerr deaktiviert' : get('Jellyfin')?.enabled ?
     (data.sync.Jellyfin?.error ? 'Jellyfin prüfen' : 'Warte auf Jellyfin') :
     data.sync.Seerr?.error ? 'Seerr-Abruf fehlgeschlagen' : 'Warte auf Seerr';
-  const note = item.throughToday ? 'Nächste Folge am ' + date(ep.next) :
+  const note = job?.spaceAlert === 'stopped' ? 'Zu wenig Speicher' : job?.spaceAlert ? 'Speicher prüfen' :
+    item.throughToday ? 'Nächste Folge am ' + date(ep.next) :
     item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
     awaitingLibrary(stage) ? waiting :
     item.diagnosis && ['requested','approved','searching'].includes(stage) ? observedSince(item.updated) : 'Restzeit offen';
-  return `<span class="status ${stage} tone-${tone(stage)}" ${inTable ? `id="status-${item.id}"` : ''}>
+  return `<span class="status ${stage} tone-${requestTone(item)}" ${inTable ? `id="status-${item.id}"` : ''}>
     <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : stage === 'file' ? 'waiting' : eventIcons[stage])}</span>
-    <span class="status-copy"><span class="line">${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
+    <span class="status-copy"><span class="line">${esc(label)}${percent != null && (stage === 'downloading' || job.paused) ? `<b>${percent} %</b>` : ''}</span>
     ${subtitle ? `<small>${esc(subtitle)}</small>` : ''}
     ${percent != null && stage === 'downloading' ? `<progress max="100" value="${percent}" aria-label="Download"></progress>` : ''}
-    </span></span><span class="eta tone-${tone(stage)}">${eta ? ico('clock') + 'ca. ' + eta + ' Min.' : note}
+    </span></span><span class="eta tone-${requestTone(item)}">${eta ? ico('clock') + 'ca. ' + eta + ' Min.' : note}
     ${inTable && canRecheck(item) ? checkButton(item, true) : ''}</span>`;
 }
 
 function activeRow(item) {
   const title = `${cover(item)}<span><strong>${esc(item.media.title)}</strong>
     <small>${esc(mediaType(item.media))}</small></span>`;
-  return `<div class="active-row tone-${tone(item.stage)}" data-id="${item.id}">
+  return `<div class="active-row tone-${requestTone(item)}" data-id="${item.id}">
     ${action('request', item.id, title, 'media open-request', `aria-describedby="status-${item.id}"`)}
     ${status(item, true)}${ico('next')}</div>`;
 }
@@ -186,9 +190,9 @@ function pollInfo() {
 }
 function requestTable(connected) {
   const rows = [...data.requests, ...(data.recent || [])].sort((a,b) => b.updated - a.updated || b.id - a.id);
-  const filtered = group === 'all' ? rows : rows.filter(i => tone(i.stage) === group);
+  const filtered = group === 'all' ? rows : rows.filter(i => requestTone(i) === group);
   const filters = Object.entries(groups).map(([key,label]) => {
-    const count = key === 'all' ? rows.length : rows.filter(i => tone(i.stage) === key).length;
+    const count = key === 'all' ? rows.length : rows.filter(i => requestTone(i) === key).length;
     return action('group', key, `${key === 'all' ? '' : ico(key)}${label} <b>${count}</b>`,
       'group tone-' + key, `aria-pressed="${group === key}"`);
   }).join('');

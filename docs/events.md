@@ -15,6 +15,7 @@
 | `importing`, `imported` | Radarr or Sonarr reports an import in progress or confirms completion. |
 | `ready` | Seerr or Jellyfin confirms library availability. |
 | `failed` | A request, download or import fails or needs attention. |
+| `storage` | A tracked download runs low on space or pauses with evidence of a disk problem. |
 | `test` | A manual delivery test runs. |
 
 ## Where a request is waiting
@@ -22,6 +23,16 @@
 Open a request in the overview to see the last confirmed step, the relevant service and a suggested check. The elapsed time for approvals and searches starts when Notifierr recorded that step. An initial sync may have picked it up later than it occurred.
 
 The detail view uses existing polls to distinguish missing service links, disabled monitoring in Radarr, search outcomes, queue delays and import problems. The last matching dated search result can remain visible after it leaves the command list. A search may start and finish between polls. **Keine Suche erfasst** means Notifierr has no evidence of a search, and does not establish that no releases exist. Inspect the interactive search in Radarr or Sonarr for rejection reasons. These hints do not trigger events or change the request status.
+
+## Storage checks
+
+Notifierr reads the free capacity of the SABnzbd download and completed folders from the queue. It requests only the `misc.download_free` and `misc.complete_free` limits individually, caching them for one minute. The source must allow these read operations. Missing limits are disclosed. If SABnzbd is unreachable, the estimate is unknown.
+
+The `requested` and `downloading` events report an estimate. Before a release is selected, a movie uses a labeled assumption of 10 GiB or 40 GiB for 4K. Series without a release size have no default size. When size data arrives, the calculation uses SABnzbd or the matching Radarr/Sonarr queue entry. It allows for the remaining download and a full extracted copy. Equal reported volume capacities suggest shared storage, so both costs are combined with the larger reserve. On separate volumes the tightest folder is shown. This is a per-job estimate. Other jobs, category-specific paths, compression, direct unpacking and the final library import can change actual usage.
+
+A fresh disk warning alongside a pause, or an explicit job error, can identify a disk problem. A pause with only a low estimate is marked as a possible storage issue. A pause alone does not trigger a storage alert. Repeated polls of the same interruption are silent. A new interruption after a resume can alert again. A terminal disk failure uses one `failed` event delivered to subscribers of either `failed` or `storage`. Notifierr never clears warnings, frees space or controls the queue.
+
+Webhooks include an optional `storage` object. The `verdict` is `enough`, `low` or `unknown`. When available, `total`, `left`, `free`, `needed`, `reserve` and `shortfall` are bytes. The `estimated` flag marks use of the movie size assumption. Warning text, download paths and SABnzbd configuration are excluded.
 
 ## Library availability
 

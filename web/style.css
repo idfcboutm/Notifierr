@@ -162,8 +162,8 @@ strong, small, h2, p, .copy, .delivery-row, .entry-copy { overflow-wrap: anywher
 .line .icon, .eta .icon { width: 17px; height: 17px }
 progress { display: block; width: 100%; margin-top: 8px; height: 6px; border: 0; border-radius: 4px; background: #323d4d; accent-color: var(--working) }
 progress::-webkit-progress-bar { background: #323d4d; border-radius: 4px }
-progress::-webkit-progress-value { background: var(--working); border-radius: 4px }
-progress::-moz-progress-bar { background: var(--working); border-radius: 4px }
+progress::-webkit-progress-value { background: var(--tone, var(--working)); border-radius: 4px }
+progress::-moz-progress-bar { background: var(--tone, var(--working)); border-radius: 4px }
 .eta { color: #d6deed; font-size: .94rem; gap: 8px }
 .active-row > .icon, .entry > .icon { width: 17px; color: var(--muted) }
 .columns { margin-top: 32px; display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: 26px }
@@ -238,7 +238,7 @@ form footer button[type="submit"] { margin-left: auto }
 .diagnosis-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px }
 .diagnosis h3 { margin: 0; font-size: .96rem }
 .diagnosis small { font-size: .8rem }
-.diagnosis p { margin-top: 7px; color: #d6deed; font-size: .92rem; line-height: 1.5 }
+.diagnosis p { margin-top: 7px; color: #d6deed; font-size: .92rem; line-height: 1.5; white-space: pre-line }
 .delivery-row { font-size: .93rem; padding: 6px 0 }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #101520; padding: 14px; border-radius: 9px; font-size: .9rem }
 summary { color: var(--mint); padding-block: 14px }
