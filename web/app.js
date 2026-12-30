@@ -97,7 +97,8 @@ function cover(item) {
   </svg>`;
 }
 
-const canRecheck = item => !data.demo && get('Seerr')?.enabled && !item.closed && item.stage === 'imported';
+const awaitingLibrary = stage => stage === 'imported' || stage === 'file';
+const canRecheck = item => !data.demo && get('Seerr')?.enabled && !item.closed && awaitingLibrary(item.stage);
 function checkButton(item, compact = false) {
   const label = compact ? 'Seerr prüfen' : 'Seerr erneut prüfen';
   return action('recheck', item.id, ico('refresh') + `<span>${label}</span>`,
@@ -106,20 +107,22 @@ function checkButton(item, compact = false) {
 }
 function status(item, inTable = false) {
   const jobs = Object.values(item.jobs);
-  const job = item.closed || item.throughToday ? null : item.jobs[item.currentJobId] ?? (jobs.length === 1 ? jobs[0] : undefined);
+  const job = item.closed || item.throughToday || item.reconciled ? null :
+    item.jobs[item.currentJobId] ?? (jobs.length === 1 ? jobs[0] : undefined);
   const stage = job?.stage || item.stage;
   const stale = job && !data.demo && Date.now() - job.updated > 90000 && stage === 'downloading';
   const percent = job?.percent;
   const eta = !stale && !job?.paused && job?.etaSeconds > 0 ? Math.ceil(job.etaSeconds / 60) : null;
   let label = job?.paused ? 'Pausiert' : stage === 'downloading' ? 'Download' : data.labels[stage];
   if (stale) label = 'Letzter Stand';
+  if (stage === 'file') label = 'Datei vorhanden';
   const ep = item.episodes;
   const dated = ep && ep.undated < ep.total;
   let subtitle = '';
   if (item.throughToday) label = 'Aktuell abspielbereit';
   if (dated && (ep.future || !item.closed)) {
     subtitle = `${ep.aired} von ${ep.total} Folgen erschienen`;
-    if (stage === 'imported' && get('Sonarr')?.enabled && ep.files != null) label = `${ep.files}/${ep.aired} Folgen mit Datei`;
+    if (awaitingLibrary(stage) && get('Sonarr')?.enabled && ep.files != null) label = `${ep.files}/${ep.aired} Folgen mit Datei`;
   } else if (item.media.type === 'tv' && jobs.length > 1 && job) {
     const count = jobs.filter(j => j.stage === 'imported').length;
     if (count) subtitle = `${count}/${jobs.length} Downloads importiert`;
@@ -129,9 +132,9 @@ function status(item, inTable = false) {
     data.sync.Seerr?.error ? 'Seerr-Abruf fehlgeschlagen' : 'Warte auf Seerr';
   const note = item.throughToday ? 'Nächste Folge am ' + date(ep.next) :
     item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
-    stage === 'imported' ? waiting : 'Restzeit offen';
+    awaitingLibrary(stage) ? waiting : 'Restzeit offen';
   return `<span class="status ${stage} tone-${tone(stage)}" ${inTable ? `id="status-${item.id}"` : ''}>
-    <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : eventIcons[stage])}</span>
+    <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : stage === 'file' ? 'waiting' : eventIcons[stage])}</span>
     <span class="status-copy"><span class="line">${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
     ${subtitle ? `<small>${esc(subtitle)}</small>` : ''}
     ${percent != null && stage === 'downloading' ? `<progress max="100" value="${percent}" aria-label="Download"></progress>` : ''}
@@ -302,10 +305,17 @@ function availabilityTiming(events, manual) {
   return `<small class="timing">Letzte Importmeldung um ${clock(start)} Uhr · ${esc(ready.source)} bestätigte die Verfügbarkeit${manual ? ' bei der manuellen Prüfung' : ''} um ${clock(end)} Uhr (${elapsed} später).</small>`;
 }
 function availabilityNotes(item) {
-  if (!item || data.demo || item.closed || (!item.throughToday && item.stage !== 'imported')) return '';
+  if (!item || data.demo || item.closed || (!item.throughToday && !awaitingLibrary(item.stage))) return '';
   const lines = [];
+  if (item.priorImport) {
+    const { source, at } = item.priorImport;
+    lines.push(`${source} · Import vom ${date(at)} um ${time(at)} Uhr im Verlauf gefunden.`);
+  }
   const ep = item.episodes;
   if (item.media.type === 'tv') {
+    for (const season of item.seasonDifferences || []) {
+      lines.push(`Staffel ${season.number} umfasst bei Sonarr ${season.sonarr} Folgen und bei Seerr ${season.seerr}. Für den Abgleich gilt die Zählung von Sonarr.`);
+    }
     if (ep && ep.undated < ep.total) {
       if (get('Sonarr')?.enabled && ep.files != null) lines.push(`Sonarr meldet für ${ep.files} von ${ep.aired} erschienenen Folgen eine Datei.`);
       if (ep.undated) lines.push(`Für ${ep.undated === 1 ? 'eine Folge' : ep.undated + ' Folgen'} fehlt der Sendetermin.`);
@@ -323,10 +333,9 @@ function availabilityNotes(item) {
       'Seerr hat eine Jellyfin-ID für den Film.' : 'Seerr liefert keine Jellyfin-ID für diese Filmversion.');
     if (item.media.tmdbId) lines.push(`TMDB-ID ${item.media.tmdbId}${item.external ? ' · Radarr-ID '+item.external : ''}`);
   }
-  if (!get('Jellyfin')?.enabled && !item.throughToday) {
-    lines.push('Direkte Prüfung deaktiviert. Über „Quellen“ kannst du Jellyfin verbinden.');
-  }
-  return lines.length ? `<div class="availability-notes">${lines.map(line=>`<small>${esc(line)}</small>`).join('')}</div>` : '';
+  const setup = !get('Jellyfin')?.enabled && !item.throughToday ?
+    action('edit','Jellyfin',ico('sources')+'Jellyfin für die direkte Prüfung einrichten','setup-library') : '';
+  return `<div class="availability-notes">${lines.map(line=>`<small>${esc(line)}</small>`).join('')}${setup}</div>`;
 }
 function seerrNote(item, error) {
   if (!item || data.demo) return '';

@@ -155,6 +155,8 @@ strong, small, h2, p, .copy, .delivery-row, .entry-copy { overflow-wrap: anywher
 .status-copy { min-width: 0; flex: 1 }
 .status-copy small { margin-top: 3px; font-size: .82rem; font-weight: 400; color: inherit }
 .availability-notes { display: grid; gap: 5px; margin-block: 14px }
+.setup-library { min-height: 44px; color: var(--mint); font-weight: 600; font-size: .88rem; justify-self: start }
+.setup-library:hover { text-decoration: underline; text-underline-offset: 4px }
 .line { gap: 8px; overflow-wrap: anywhere }
 .line b { margin-left: auto; white-space: nowrap; font-size: .9rem; font-weight: 600 }
 .line .icon, .eta .icon { width: 17px; height: 17px }

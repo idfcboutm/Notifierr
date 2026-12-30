@@ -29,7 +29,9 @@ This action reads Seerr's current data. It does not force a library scan. An unc
 
 ### Ongoing seasons and file checks
 
-Notifierr tracks only the requested seasons. It checks Sonarr episode numbers, release dates and file flags about once a minute after import. Seerr season details can supply missing dates. An exact Sonarr air time takes priority over a calendar date, which is interpreted at midnight UTC. A future release does not block today's availability. Episodes without a known date still require confirmation. When dates are unavailable, the dashboard labels download counts explicitly. A single download can include several episodes.
+Notifierr tracks only the requested seasons. It checks Sonarr episode numbers, release dates and file flags about once a minute for approved requests. When Sonarr and Seerr divide a show into different seasons, Notifierr uses Sonarr’s episode numbers and displays both counts in the details. Seerr can supply missing dates or a scheduled continuation when all additional episodes are in the future. If Sonarr has no list for a season, Notifierr uses Seerr’s episode data.
+
+An exact Sonarr air time takes priority over a calendar date, which is interpreted at midnight UTC. A future release does not block today's availability. Episodes without a known date still require confirmation. When dates are unavailable, the dashboard labels download counts explicitly. A single download can include several episodes.
 
 **Aktuell abspielbereit** means Seerr or Jellyfin confirmed the current set of released episodes. Each newly confirmed set can produce one `ready` event. The request stays open for scheduled episodes. At the next release the dashboard checks the expanded set. A series that Seerr only marks as partially available may require direct Jellyfin checks to confirm specific episodes.
 
@@ -37,9 +39,9 @@ For imported movies, the details show whether Radarr still reports a file for th
 
 ### Direct Jellyfin checks
 
-With Jellyfin enabled, Notifierr checks open requests with at least one confirmed import every 10 seconds. The first successful check records existing matches without sending retrospective notifications. Request details show the latest check result.
+With Jellyfin enabled, Notifierr checks open requests with a confirmed import or matching file evidence every 10 seconds. The first successful check records existing matches without sending retrospective notifications. Request details show the latest check result and offer a shortcut to configure Jellyfin when disabled.
 
-- **Identity.** A Jellyfin ID or title locates candidates. Matching requires a TMDB ID or, for series, a TVDB ID. A title alone is insufficient. The search also considers up to 100 recent additions when titles differ.
+- **Identity.** A Jellyfin ID or title locates candidates. Matching requires consistent provider IDs or a known Jellyfin ID when no provider IDs can be compared. A title alone is insufficient. When name lookup and the 100 most recent entries miss, Notifierr reads one shared page of up to 500 library entries per pass, oldest first. This also covers files imported with an old timestamp. The next pass through the catalog starts after a five-minute cooldown. These reads do not trigger Jellyfin scans.
 - **Quality.** A 4K request requires a matching video stream.
 - **Seasons.** Jellyfin must contain playable files in the requested quality for all due episodes. Different season numbering, missing IDs or unidentified files can prevent a match.
 
@@ -56,6 +58,8 @@ The dashboard timestamp marks the last successful Seerr sync. A delay indicator 
 Status filters show request counts. Newly completed requests remain on the dashboard for 24 hours. **Verlauf** shows the latest 300 events and their delivery details. SQLite retains the latest 5,000 events plus events with pending deliveries.
 
 Each poll reads up to 200 queue entries and 250 history records per Radarr or Sonarr instance. Each SABnzbd query returns up to 200 entries. SABnzbd data requires a matching download ID. Ambiguous IDs or season assignments can leave gaps in the event history.
+
+For approved requests without an observed import, Notifierr also checks the title-specific Radarr or Sonarr import history. It records the latest matching import time without replaying old notifications. If only a current file can be verified, the dashboard shows **Datei vorhanden** or an episode file count. Availability still requires confirmation by Jellyfin or Seerr.
 
 For movies, a successful import remains visible across download attempts until availability is confirmed. History distinguishes individual attempts. For series, separate jobs can run concurrently. Progress and time estimates refer to the displayed job, which may cover only part of a season.
 
