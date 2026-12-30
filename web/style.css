@@ -153,6 +153,8 @@ strong, small, h2, p, .copy, .delivery-row, .entry-copy { overflow-wrap: anywher
 .fallback .icon { width: 26px; height: 26px }
 .status { display: flex; align-items: center; gap: 12px; font-size: .935rem; font-weight: 600; min-width: 0 }
 .status-copy { min-width: 0; flex: 1 }
+.status-copy small { margin-top: 3px; font-size: .82rem; font-weight: 400; color: inherit }
+.availability-notes { display: grid; gap: 5px; margin-block: 14px }
 .line { gap: 8px; overflow-wrap: anywhere }
 .line b { margin-left: auto; white-space: nowrap; font-size: .9rem; font-weight: 600 }
 .line .icon, .eta .icon { width: 17px; height: 17px }
@@ -301,6 +303,8 @@ dialog[open] + #toast.show { display: none }
   .active-row > .icon { grid-area: next }
   .active-row .status { grid-area: status; font-size: .86rem }
   .active-row .eta { grid-area: eta; font-size: .83rem }
+  .active-row .status.ready + .eta { max-width: 110px; justify-self: end; text-align: right }
+  .detail-state .status:has(small) { flex-basis: 100% }
   .seerr-note { align-items: flex-start; flex-direction: column; gap: 10px }
   .recheck.compact { min-height: 42px }
   .line { gap: 5px }

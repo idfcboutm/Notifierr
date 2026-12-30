@@ -74,6 +74,28 @@ test('only all requested seasons in the requested quality can confirm a partial 
   assert.equal(store.state(false).events[0].type,'ready');
 });
 
+test('a future-only requested season does not block the currently aired 4K episodes or close the request', async t => {
+  const {store,row} = fixture(t,true);
+  const at = Date.now();
+  const item = store.request(81);
+  item.schedule = { rows:[
+    {season:2,number:1,at:at-10000}, {season:3,number:1,at:at+86400000}
+  ] };
+  store.put(item);
+  row.media.seasons = [{seasonNumber:2,status4k:5}];
+  const get = async url => {
+    assert.ok(url.endsWith('/request/81'));
+    return Response.json(row);
+  };
+  const result = await recheckSeerr(store,81,get);
+  assert.equal(result.ready,true);
+  assert.match(result.detail,/bisher erschienenen/);
+  assert.equal(store.request(81).closed,false);
+  assert.equal(store.state(false).requests[0].throughToday,true);
+  await recheckSeerr(store,81,get);
+  assert.equal(store.state(false).events.filter(e=>e.type === 'ready').length,1);
+});
+
 test('manual response cannot overwrite a concurrent Jellyfin confirmation or send twice', async t => {
   const { store, row } = fixture(t);
   const result = await recheckSeerr(store,81,async () => {

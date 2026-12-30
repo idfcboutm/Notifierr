@@ -19,13 +19,21 @@
 
 ## Library availability
 
-An import confirms that Radarr or Sonarr processed a file. The request remains open until Seerr or Jellyfin confirms availability. The first confirmation generates a single `ready` event. Notifierr does not start playback, verify individual profile permissions or trigger searches, requests, downloads, imports or library scans.
+An import confirms that Radarr or Sonarr processed a file. Only Seerr or Jellyfin can confirm library availability. Notifierr does not start playback, verify individual profile permissions or trigger searches, requests, downloads, imports or library scans.
 
 Without a direct Jellyfin connection, Seerr provides the availability status. For imported items awaiting confirmation, Notifierr also checks Seerr media details about once a minute.
 
-Select **Seerr prüfen** in the overview or **Seerr erneut prüfen** in the request details to check a single import immediately. Notifierr reads the current request from Seerr and, if needed, fetches the movie or series details without waiting for the next scheduled check. For a partially available series, each requested season must be available in the requested quality. The import counter tracks download jobs, which may contain multiple episodes.
+Select **Seerr prüfen** in the overview or **Seerr erneut prüfen** in the request details to check a single import immediately. Notifierr reads the current request from Seerr and, if needed, fetches the movie or series details without waiting for the next scheduled check.
 
 This action reads Seerr's current data. It does not force a library scan. An unchanged result or a failed check leaves the import in place and sends no notification. A new confirmation uses the usual `ready` notification settings.
+
+### Ongoing seasons and file checks
+
+Notifierr tracks only the requested seasons. It checks Sonarr episode numbers, release dates and file flags about once a minute after import. Seerr season details can supply missing dates. An exact Sonarr air time takes priority over a calendar date, which is interpreted at midnight UTC. A future release does not block today's availability. Episodes without a known date still require confirmation. When dates are unavailable, the dashboard labels download counts explicitly. A single download can include several episodes.
+
+**Aktuell abspielbereit** means Seerr or Jellyfin confirmed the current set of released episodes. Each newly confirmed set can produce one `ready` event. The request stays open for scheduled episodes. At the next release the dashboard checks the expanded set. A series that Seerr only marks as partially available may require direct Jellyfin checks to confirm specific episodes.
+
+For imported movies, the details show whether Radarr still reports a file for the matching TMDB ID and whether Seerr reports a Jellyfin ID for the requested version. A file flag or a linked ID alone cannot trigger `ready`.
 
 ### Direct Jellyfin checks
 
@@ -33,7 +41,7 @@ With Jellyfin enabled, Notifierr checks open requests with at least one confirme
 
 - **Identity.** A Jellyfin ID or title locates candidates. Matching requires a TMDB ID or, for series, a TVDB ID. A title alone is insufficient. The search also considers up to 100 recent additions when titles differ.
 - **Quality.** A 4K request requires a matching video stream.
-- **Seasons.** Episode numbers are checked against the episode count from Seerr or the episode list from Sonarr. Confirmation waits until the expected episodes are known. Different season numbering, missing IDs or unidentified files can prevent a match.
+- **Seasons.** Jellyfin must contain playable files in the requested quality for all due episodes. Different season numbering, missing IDs or unidentified files can prevent a match.
 
 ## Polling and history
 

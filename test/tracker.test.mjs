@@ -182,6 +182,60 @@ test('no estimated time without a valid signal', () => {
   for (const value of ['unknown',null,'00:00:00',undefined]) assert.equal(seconds(value),null);
 });
 
+test('without Jellyfin, distinguish release dates, Sonarr files and actual Seerr availability', async t=>{
+  const store = new Store();
+  t.after(()=>store.db.close());
+  for (const kind of ['Sonarr','Seerr']) store.save({kind,url:'http://'+kind.toLowerCase()+'.invalid',key:'key',enabled:true});
+  const row = {...movie(10,2),type:'tv',seasons:[{seasonNumber:2}]};
+  const Sonarr = {queue:[],history:[{seriesId:17,downloadId:'batch',eventType:'downloadFolderImported',seasonNumber:2}]};
+  ingest(store,[row],{Sonarr},new Map());
+  store.mark('cursor',{high:10,at:1});
+  const poll = () => sync(store,async url=>{
+    if(url.includes('request?'))return Response.json({results:[row]});
+    if(url.endsWith('/tv/123'))return Response.json({seasons:[{seasonNumber:2,episodeCount:8}]});
+    if(url.endsWith('/episode?seriesId=17')) return Response.json([1,2].map(episodeNumber=>({
+      seriesId:17,seasonNumber:2,episodeNumber,airDate:'2020-01-02',hasFile:true
+    })));
+    if(url.endsWith('/tv/123/season/2'))return Response.json({seasonNumber:2,
+      episodes:Array.from({length:8},(_,i)=>({episodeNumber:i+1,seasonNumber:2,airDate:i<2?'2020-01-01':'2100-01-01'}))});
+    return Response.json({records:[]});
+  });
+  await poll();
+  const item=store.state(false).requests[0];
+  assert.equal(item.stage,'imported');
+  assert.deepEqual(item.episodes,{aired:2,future:6,undated:0,files:2,total:8,next:Date.parse('2100-01-01')});
+  assert.equal(item.schedule,undefined);
+  assert.equal(types(store).includes('ready'),false);
+  row.media.seasons=[{seasonNumber:2,status:5}];
+  await poll();
+  await poll();
+  assert.equal(store.state(false).requests[0].throughToday,true);
+  assert.equal(types(store).filter(t=>t==='ready').length,1);
+});
+
+test('movie diagnostics compare Radarr and TMDB IDs without treating a file as playable', async t=>{
+  for (const [tmdbId,hasFile,expected] of [[123,true,'present'],[123,false,'missing'],[999,true,'mismatch']]) {
+    const store=new Store();
+    t.after(()=>store.db.close());
+    for (const kind of ['Radarr','Seerr']) store.save({kind,url:'http://'+kind.toLowerCase()+'.invalid',key:'key',enabled:true});
+    const row=movie(8,2);
+    ingest(store,[row],{Radarr:{queue:[],history:[{...history,eventType:'downloadFolderImported'}]}},new Map());
+    store.mark('cursor',{high:8,at:1});
+    await sync(store,async url=>{
+      if(url.includes('request?'))return Response.json({results:[row]});
+      if(url.endsWith('/movie/123'))return Response.json({mediaInfo:{status:3}});
+      if(url.endsWith('/movie/17'))return Response.json({id:17,tmdbId,hasFile,path:'private-path'});
+      return Response.json({records:[]});
+    });
+    const item=store.state(false).requests[0];
+    assert.equal(item.movieFile.state,expected);
+    assert.equal(item.seerrLinked,false);
+    assert.match(item.seerrStatus,/in Bearbeitung/);
+    assert.equal(item.stage,'imported');
+    assert.doesNotMatch(JSON.stringify(item),/private-path/);
+  }
+});
+
 test('overview keeps new results for 24 hours, excludes initial completions and retains the history', () => {
   const store = new Store();
   const completed = id => ({...movie(id,2),media:{status:5}});

@@ -106,25 +106,34 @@ function checkButton(item, compact = false) {
 }
 function status(item, inTable = false) {
   const jobs = Object.values(item.jobs);
-  const job = item.closed ? null : item.jobs[item.currentJobId] ?? (jobs.length === 1 ? jobs[0] : undefined);
+  const job = item.closed || item.throughToday ? null : item.jobs[item.currentJobId] ?? (jobs.length === 1 ? jobs[0] : undefined);
   const stage = job?.stage || item.stage;
   const stale = job && !data.demo && Date.now() - job.updated > 90000 && stage === 'downloading';
   const percent = job?.percent;
   const eta = !stale && !job?.paused && job?.etaSeconds > 0 ? Math.ceil(job.etaSeconds / 60) : null;
   let label = job?.paused ? 'Pausiert' : stage === 'downloading' ? 'Download' : data.labels[stage];
   if (stale) label = 'Letzter Stand';
-  if (item.media.type === 'tv' && jobs.length > 1 && job) {
+  const ep = item.episodes;
+  const dated = ep && ep.undated < ep.total;
+  let subtitle = '';
+  if (item.throughToday) label = 'Aktuell abspielbereit';
+  if (dated && (ep.future || !item.closed)) {
+    subtitle = `${ep.aired} von ${ep.total} Folgen erschienen`;
+    if (stage === 'imported' && get('Sonarr')?.enabled && ep.files != null) label = `${ep.files}/${ep.aired} Folgen mit Datei`;
+  } else if (item.media.type === 'tv' && jobs.length > 1 && job) {
     const count = jobs.filter(j => j.stage === 'imported').length;
-    if (count) label += ` · ${count}/${jobs.length}${stage === 'imported' ? '' : ' importiert'}`;
+    if (count) subtitle = `${count}/${jobs.length} Downloads importiert`;
   }
   const waiting = !get('Seerr')?.enabled && !data.demo ? 'Seerr deaktiviert' : get('Jellyfin')?.enabled ?
     (data.sync.Jellyfin?.error ? 'Jellyfin prüfen' : 'Warte auf Jellyfin') :
     data.sync.Seerr?.error ? 'Seerr-Abruf fehlgeschlagen' : 'Warte auf Seerr';
-  const note = item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
+  const note = item.throughToday ? 'Nächste Folge am ' + date(ep.next) :
+    item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
     stage === 'imported' ? waiting : 'Restzeit offen';
   return `<span class="status ${stage} tone-${tone(stage)}" ${inTable ? `id="status-${item.id}"` : ''}>
     <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : eventIcons[stage])}</span>
     <span class="status-copy"><span class="line">${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
+    ${subtitle ? `<small>${esc(subtitle)}</small>` : ''}
     ${percent != null && stage === 'downloading' ? `<progress max="100" value="${percent}" aria-label="Download"></progress>` : ''}
     </span></span><span class="eta tone-${tone(stage)}">${eta ? ico('clock') + 'ca. ' + eta + ' Min.' : note}
     ${inTable && canRecheck(item) ? checkButton(item, true) : ''}</span>`;
@@ -292,13 +301,40 @@ function availabilityTiming(events, manual) {
   const elapsed = seconds < 60 ? `${seconds} Sek.` : `${Math.floor(seconds / 60)} Min. ${seconds % 60} Sek.`;
   return `<small class="timing">Letzte Importmeldung um ${clock(start)} Uhr · ${esc(ready.source)} bestätigte die Verfügbarkeit${manual ? ' bei der manuellen Prüfung' : ''} um ${clock(end)} Uhr (${elapsed} später).</small>`;
 }
+function availabilityNotes(item) {
+  if (!item || data.demo || item.closed || (!item.throughToday && item.stage !== 'imported')) return '';
+  const lines = [];
+  const ep = item.episodes;
+  if (item.media.type === 'tv') {
+    if (ep && ep.undated < ep.total) {
+      if (get('Sonarr')?.enabled && ep.files != null) lines.push(`Sonarr meldet für ${ep.files} von ${ep.aired} erschienenen Folgen eine Datei.`);
+      if (ep.undated) lines.push(`Für ${ep.undated === 1 ? 'eine Folge' : ep.undated + ' Folgen'} fehlt der Sendetermin.`);
+      if (ep.future && !item.throughToday) lines.push(`Nächste Folge am ${date(ep.next)}`);
+      if (item.throughToday) lines.push(`${item.confirmedBy} bestätigt alle bisher erschienenen Folgen. Die Anfrage bleibt für neue Folgen aktiv.`);
+    } else lines.push('Die Sendetermine sind noch unbekannt. Ein Download kann mehrere Folgen enthalten.');
+  } else {
+    const file = item.movieFile;
+    const states = {
+      present:'Datei vorhanden', missing:'Keine Datei mehr hinterlegt', mismatch:'Film-IDs stimmen nicht überein',
+      unknown:'Dateistatus unbekannt', unreachable:'Dateistatus nicht abrufbar'
+    };
+    if (file && get('Radarr')?.enabled) lines.push(`Radarr · ${time(file.at)} Uhr · ${states[file.state]}`);
+    if (item.seerrLinked != null) lines.push(item.seerrLinked ?
+      'Seerr hat eine Jellyfin-ID für den Film.' : 'Seerr liefert keine Jellyfin-ID für diese Filmversion.');
+    if (item.media.tmdbId) lines.push(`TMDB-ID ${item.media.tmdbId}${item.external ? ' · Radarr-ID '+item.external : ''}`);
+  }
+  if (!get('Jellyfin')?.enabled && !item.throughToday) {
+    lines.push('Direkte Prüfung deaktiviert. Über „Quellen“ kannst du Jellyfin verbinden.');
+  }
+  return lines.length ? `<div class="availability-notes">${lines.map(line=>`<small>${esc(line)}</small>`).join('')}</div>` : '';
+}
 function seerrNote(item, error) {
   if (!item || data.demo) return '';
   const check = item.seerrCheck;
   if (!canRecheck(item) && !check?.ready) return '';
   const hint = item.media.type === 'tv' ?
-    'Sonarr meldet importierte Downloads. Seerr hat die angefragten Staffeln noch nicht vollständig bestätigt.' :
-    'Radarr hat die Datei importiert. Seerr hat den Film noch nicht als verfügbar bestätigt.';
+    'Seerr hat die angefragten Staffeln noch nicht vollständig bestätigt.' :
+    item.seerrStatus || 'Seerr hat den Film noch nicht als verfügbar bestätigt.';
   const message = check ? `Manuell geprüft am ${date(check.at)} um ${clock(check.at)} Uhr · ${check.detail}` : hint;
   return `<div class="seerr-note"><small role="status" class="${error ? 'error' : ''}">${esc(error || message)}</small>
     ${canRecheck(item) ? checkButton(item) : ''}</div>`;
@@ -309,9 +345,9 @@ function showRequest(id, checkError) {
   const media = item?.media || events[0]?.media;
   if (!media) return dialog.close();
   if (item?.closed) checkError = null;
-  const timing = availabilityTiming(events, item?.seerrCheck?.ready);
+  const timing = item && !item.closed ? '' : availabilityTiming(events, item?.seerrCheck?.ready);
   const check = get('Jellyfin')?.enabled && item?.libraryCheck;
-  const libraryNote = check && (!item.closed || check.ready) ?
+  const libraryNote = check && item.closed === check.ready ?
     `<small>Jellyfin · ${time(check.at)} Uhr · ${esc(check.detail)}</small>` : '';
   const attempts = new Map();
   if (media.type === 'movie') {
@@ -322,8 +358,9 @@ function showRequest(id, checkError) {
   modal(media.title, `<div class="section-head"><div class="media">${data.demo ? '' : cover({ id,media })}<small>${esc(mediaType(media))} · Anfrage #${id}</small></div>
     ${item && !item.closed && data.demo ? action('simulate', id, ico('step')+'Schritt simulieren') : ''}</div>
     ${item ? `<div class="detail-state">${status(item)}</div>` : ''}
+    ${availabilityNotes(item)}
     ${timing ? '' : seerrNote(item, checkError)}
-    ${libraryNote}
+    ${item?.throughToday ? '' : libraryNote}
     ${timing}
     ${events.some(e => e.initialSync) ? '<small>Beim ersten Abruf übernommen. Die Uhrzeit des Ereignisses steht, falls bekannt, in den Details.</small>' : ''}
     ${events.map(e => entry(e,false,attempts)).join('') || '<p>Keine Ereignisse im aktuellen Verlauf.</p>'}`);

@@ -127,6 +127,74 @@ test('TV never assumes a full season based on the number of download jobs',async
   assert.equal(store.requests()[0].closed,true);
 });
 
+test('ongoing series confirms only aired episodes, continues on release and finishes the request once', async t=>{
+  const {store,state,check}=setup(t,{tv:true,counts:[4]});
+  const past = new Date(Date.now()-86400000).toISOString();
+  const future = new Date(Date.now()+86400000).toISOString();
+  state.sonarr=[1,2,3,4].map(episodeNumber=>({seriesId:4,seasonNumber:1,episodeNumber,
+    airDateUtc:episodeNumber <= 2 ? past : future,hasFile:episodeNumber <= 2}));
+  state.sonarr.push({...state.sonarr[0],seasonNumber:2},{...state.sonarr[0],seriesId:999,episodeNumber:3});
+  state.episodes=[episode(1,1),episode(1,3)];
+  await check();
+  assert.match(store.request(81).libraryCheck.detail,/1 von 2/);
+  state.episodes=[episode(1,1,2)];
+  await check();
+  await check();
+  const first=store.state(false).requests[0];
+  assert.equal(first.throughToday,true);
+  assert.equal(first.stage,'ready');
+  assert.equal(first.closed,false);
+  assert.deepEqual(first.episodes,{aired:2,future:2,total:4,undated:0,files:2,next:Date.parse(future)});
+  assert.match(store.state(false).events[0].detail,/2 bisher erschienenen/);
+  const release = number => {
+    const item=store.request(81);
+    item.schedule.rows.find(r=>r.number===number).at=Date.parse(past);
+    store.put(item);
+  };
+  release(3);
+  assert.equal(store.state(false).requests[0].stage,'imported');
+  await check();
+  assert.match(store.request(81).libraryCheck.detail,/2 von 3/);
+  state.episodes.push(episode(1,3));
+  await check();
+  await check();
+  assert.equal(store.state(false).requests[0].throughToday,true);
+  release(4);
+  state.episodes.push(episode(1,4));
+  await check();
+  await check();
+  assert.equal(store.state(false).requests.length,0);
+  assert.equal(store.state(false).recent[0].stage,'ready');
+  const ready=store.state(false).events.filter(e=>e.type==='ready');
+  assert.equal(ready.length,3);
+  assert.ok(ready.every(e=>e.deliveries.length===1));
+});
+
+test('future seasons do not block aired seasons, but zero aired episodes, unknown dates and HD cannot satisfy 4K', async t=>{
+  const {store,state,check}=setup(t,{tv:true,seasons:[1,2],counts:[2,1],four:true});
+  const future = new Date(Date.now()+86400000).toISOString();
+  state.sonarr = [[1,1],[1,2],[2,1]].map(([seasonNumber,episodeNumber])=>({
+    seriesId:4,seasonNumber,episodeNumber,airDateUtc:future
+  }));
+  state.episodes=[episode(1,1,2)];
+  await check();
+  assert.equal(store.state(false).requests[0].stage,'imported');
+  const item=store.request(81);
+  item.schedule.rows[0].at=Date.now()-1;
+  item.schedule.rows[1].at=null;
+  store.put(item);
+  await check();
+  assert.match(store.request(81).libraryCheck.detail,/0 von 2 Folgen in 4K/);
+  const uhd = {...episode(1,1),MediaStreams:[{...video,Width:3840}]};
+  state.episodes=[uhd];
+  await check();
+  assert.match(store.request(81).libraryCheck.detail,/1 von 2/);
+  state.episodes=[{...uhd,IndexNumberEnd:2}];
+  await check();
+  assert.equal(store.state(false).requests[0].throughToday,true);
+  assert.equal(store.state(false).requests[0].episodes.undated,1);
+});
+
 test('Seerr can confirm while Jellyfin is checking without double delivery',async t=>{
   const {store,row}=setup(t);
   const response=Promise.withResolvers();
