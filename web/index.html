@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Notifierr</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <aside>
+    <a class="brand" href="#overview"><img width="35" height="35" src="/mark.svg" alt="">Notifierr</a>
+    <nav aria-label="Hauptmenü" id="nav"></nav>
+    <div id="mode"></div>
+  </aside>
+  <main>
+    <div id="offline" role="alert" hidden>Verbindung unterbrochen. Die Anzeige wird automatisch erneut geladen.</div>
+    <div id="page"><p role="status">Anfragen werden geladen …</p></div>
+  </main>
+  <dialog aria-labelledby="modal-heading"></dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

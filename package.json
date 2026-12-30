@@ -1,0 +1,12 @@
+{
+  "name": "notifierr-local",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24.4" },
+  "scripts": {
+    "start": "node server.mjs",
+    "demo": "node server.mjs --demo",
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  }
+}

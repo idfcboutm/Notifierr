@@ -1,0 +1,12 @@
+services:
+  notifierr:
+    build: .
+    ports:
+      - "127.0.0.1:4862:4862"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD festlegen}
+    volumes:
+      - notifierr-data:/app/data
+    restart: unless-stopped
+volumes:
+  notifierr-data:
