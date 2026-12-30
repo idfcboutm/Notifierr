@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { timingSafeEqual } from 'node:crypto';
+import { createSessions } from './lib/sessions.mjs';
 import { Store } from './lib/store.mjs';
 import { Invalid, sources } from './lib/config.mjs';
 import { snapshot } from './lib/sources.mjs';
@@ -16,13 +16,6 @@ const assets = new Map([
 const POLL_MS = 15_000;
 const LIBRARY_MS = 10_000;
 const DELIVERY_MS = 1_200;
-
-function authorized(req, password) {
-  if (!password) return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
-  const expected = Buffer.from('Basic ' + Buffer.from('admin:' + password).toString('base64'));
-  const actual = Buffer.from(req.headers.authorization || '');
-  return actual.length === expected.length && timingSafeEqual(expected, actual);
-}
 
 async function body(req) {
   if (req.headers['content-type'] !== 'application/json' || req.headers['x-notifierr'] !== 'ui') {
@@ -42,6 +35,7 @@ async function body(req) {
 }
 
 export function createApp(store, { demo = false, password, transport } = {}) {
+  const sessions = password ? createSessions(password) : null;
   const posters = createPosters(store, { demo, transport });
   let polling, syncTimer, deliveryTimer, rerun = false, pollError = false;
   let libraryTimer, checking;
@@ -100,11 +94,32 @@ export function createApp(store, { demo = false, password, transport } = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     try {
-      if (!authorized(req, password)) {
-        if (password) res.setHeader('WWW-Authenticate', 'Basic realm="Notifierr", charset="UTF-8"');
-        return reply(password ? 401 : 403, {});
-      }
       const path = req.url;
+      const get = req.method === 'GET';
+      const origin = req.headers.origin;
+      if (req.method === 'POST' && origin && !['http://', 'https://'].some(s => origin === s + req.headers.host)) {
+        return reply(403, {});
+      }
+      if (!sessions && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '')) {
+        return reply(403, {});
+      }
+      if (sessions && get && path === '/') {
+        res.writeHead(302, { Location: '/ui/' });
+        return res.end();
+      }
+      if (sessions && req.method === 'POST' && path === '/ui/login') {
+        return reply(sessions.login(req, res, await body(req)), {});
+      }
+      const signedIn = !sessions || sessions.valid(req);
+      if (get && (assets.has(path) || path === '/ui/' || path === '/login.js')) {
+        const home = path === '/' || path === '/ui/';
+        const file = home ? (signedIn ? '/index.html' : '/login.html') : path;
+        const type = home ? 'text/html' : assets.get(path) || 'text/javascript';
+        const data = readFileSync(new URL('./web' + file, import.meta.url));
+        res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
+        return res.end(data);
+      }
+      if (!signedIn) return reply(401, {});
       const poster = req.method === 'GET' && /^\/ui\/posters\/(\d+)$/.exec(path);
       if (poster) {
         const result = await posters.get(Number(poster[1]));
@@ -114,26 +129,23 @@ export function createApp(store, { demo = false, password, transport } = {}) {
         }
         res.writeHead(200, {
           'Content-Type': result.type, 'Content-Length': result.body.length,
-          'Cache-Control':'private, max-age=900', 'Vary':'Authorization'
+          'Cache-Control':'private, max-age=900', 'Vary':'Cookie'
         });
         return res.end(result.body);
       }
-      if (req.method === 'GET' && assets.has(path)) {
-        const file = path === '/' ? '/index.html' : path;
-        const data = readFileSync(new URL('./web' + file, import.meta.url));
-        res.writeHead(200, { 'Content-Type': assets.get(path) + '; charset=utf-8' });
-        return res.end(data);
-      }
       if (req.method === 'GET' && path === '/ui/state') {
         const state = store.state(demo);
+        state.canLogout = !!sessions;
         state.poll = { seconds: POLL_MS / 1000, running: !!polling, failed: pollError };
         state.events = state.events.map(event => ({ ...event, preview: message(event) }));
         return reply(200, state);
       }
       if (req.method !== 'POST') return reply(404, {});
-      const origin = req.headers.origin;
-      if (origin && !['http://', 'https://'].some(s => origin === s + req.headers.host)) return reply(403, {});
       const data = await body(req);
+      if (sessions && path === '/ui/logout') {
+        sessions.logout(req, res);
+        return reply(200, {});
+      }
       if (path === '/ui/save') {
         const id = store.save(data);
         if (demo && sources.includes(id)) store.mark(id, { at: Date.now() });

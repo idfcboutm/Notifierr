@@ -29,7 +29,11 @@ test('poster uses the protected UI route, private caching and no webhook field',
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>server.close());
   const base='http://127.0.0.1:'+server.address().port+'/ui/posters/';
-  const headers={Authorization:'Basic '+Buffer.from('admin:local').toString('base64')};
+  const login=await fetch(new URL('/ui/login',base),{
+    method:'POST',headers:{'Content-Type':'application/json','X-Notifierr':'ui'},
+    body:JSON.stringify({username:'admin',password:'local'})
+  });
+  const headers={cookie:login.headers.get('set-cookie').split(';')[0]};
   assert.equal((await fetch(base+'1')).status,401);
   assert.equal((await fetch(base+'1?url=example',{headers})).status,404);
   assert.equal((await fetch(base+'999',{headers})).status,204);

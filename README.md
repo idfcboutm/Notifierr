@@ -78,7 +78,11 @@ Event filters apply to all tracked users. There is no per-profile routing. Editi
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | Listen address. The Docker image uses `0.0.0.0` inside the container. |
 | `PORT` | `4862` | HTTP port. Demo mode defaults to `4863`. |
-| `ADMIN_PASSWORD` | Unset | Enables HTTP Basic authentication for `admin`. Required for any host other than `127.0.0.1` and for the supplied Compose configuration. |
+| `ADMIN_PASSWORD` | Unset | Enables the sign-in form for `admin`. Required for any host other than `127.0.0.1` and for the supplied Compose configuration. |
+
+After sign-in, Notifierr stores a random session ID in an HTTP-only cookie scoped to `/ui/`. Sessions expire after 12 hours, on sign-out or when the process restarts. Ten failed attempts in one minute temporarily pause sign-ins for the administrator account. HTTP Basic authentication is no longer supported.
+
+For HTTPS deployments, the reverse proxy must preserve the original Host header and set `X-Forwarded-Proto: https` for the Secure cookie flag. Cookies are shared across ports on the same host. A dedicated hostname isolates Notifierr from unrelated services.
 
 Without authentication, any local client with access to the dashboard can change settings, send test messages and read history. Network access should be restricted to trusted administrators over TLS.
 

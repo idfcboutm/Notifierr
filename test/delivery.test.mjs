@@ -110,9 +110,25 @@ test('demo sandbox never sends to configured recipients or checks live services'
 
 test('password protects app and API, no simulation in live mode',async t=>{
   const {url} = await start(t,{password:'password'});
-  assert.equal((await fetch(url+'/')).status,401);
+  const page = await fetch(url+'/');
+  assert.equal(page.status,200);
+  assert.equal(page.headers.has('www-authenticate'),false);
+  assert.match(await page.text(),/autocomplete="current-password"/);
   assert.equal((await fetch(url+'/ui/state')).status,401);
-  const headers={Authorization:'Basic '+Buffer.from('admin:password').toString('base64')};
+  const credentials = {username:'admin',password:'password'};
+  const login = url+'/ui/login';
+  assert.equal((await post(login,credentials,{origin:'https://other.invalid'})).status,403);
+  const bad = await post(login,{...credentials,password:'wrong'});
+  assert.equal(bad.status,401);
+  assert.equal(bad.headers.has('set-cookie'),false);
+  assert.equal(bad.headers.has('www-authenticate'),false);
+  const result = await post(login,credentials,{'x-forwarded-proto':'https'});
+  assert.equal(result.status,200);
+  const cookie = result.headers.get('set-cookie');
+  assert.match(cookie,/Path=\/ui\/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure/);
+  const headers={cookie:cookie.split(';')[0]};
   assert.equal((await fetch(url+'/ui/state',{headers})).status,200);
   assert.equal((await post(url+'/ui/simulate',{},headers)).status,404);
+  assert.equal((await post(url+'/ui/logout',{},headers)).status,200);
+  assert.equal((await fetch(url+'/ui/state',{headers})).status,401);
 });

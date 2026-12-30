@@ -253,7 +253,7 @@ function render() {
     $('#nav').dataset.page = page;
     if (focused?.closest('nav')) $('#nav [aria-current]').focus({ preventScroll:true });
   }
-  $('#mode').innerHTML = data.demo ? ico('demo') + 'Demomodus' : ico('sources') + 'Lokal';
+  $('#mode').innerHTML = data.canLogout ? '<button id="logout" type="button">Abmelden</button>' : data.demo ? ico('demo') + 'Demomodus' : ico('sources') + 'Lokal';
   $('#page').innerHTML = page === 'overview' ? overview() : page === 'history' ? historyPage() : configuration(page);
   if (focused && !focused.isConnected && command) {
     [...document.querySelectorAll('#page [data-action]')].find(b => b.dataset.id === actionId && b.dataset.action === command)?.focus({ preventScroll: true });
@@ -391,6 +391,7 @@ async function api(path, body) {
   const response = await fetch('/ui/' + path, body === undefined ? { signal: AbortSignal.timeout(12000) } : {
     method:'POST', headers:{ 'Content-Type':'application/json', 'X-Notifierr':'ui' }, body: JSON.stringify(body)
   });
+  if (response.status === 401) location.reload();
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'Anfrage konnte nicht verarbeitet werden.');
   return result;
@@ -434,6 +435,12 @@ async function run(button, task) {
   } finally { button.removeAttribute('aria-busy'); busy = false; }
 }
 document.addEventListener('click', event => {
+  if (event.target.id === 'logout') {
+    return run(event.target, async () => {
+      await api('logout', {});
+      location.replace('/ui/');
+    });
+  }
   const btn = event.target.closest('[data-action]');
   if (!btn) return;
   const { action: cmd, id } = btn.dataset;
