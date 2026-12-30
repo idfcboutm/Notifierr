@@ -234,6 +234,11 @@ form footer button[type="submit"] { margin-left: auto }
 @media (max-height: 520px) { form footer { position: static } }
 .detail-state { padding: 16px 0; border-bottom: 1px solid var(--line); margin-bottom: 8px }
 .detail-state .status { flex: 1 }
+.diagnosis { padding: 10px 0 16px; margin-bottom: 6px; border-bottom: 1px solid var(--line) }
+.diagnosis-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px }
+.diagnosis h3 { margin: 0; font-size: .96rem }
+.diagnosis small { font-size: .8rem }
+.diagnosis p { margin-top: 7px; color: #d6deed; font-size: .92rem; line-height: 1.5 }
 .delivery-row { font-size: .93rem; padding: 6px 0 }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #101520; padding: 14px; border-radius: 9px; font-size: .9rem }
 summary { color: var(--mint); padding-block: 14px }

@@ -105,6 +105,13 @@ function checkButton(item, compact = false) {
     compact ? 'recheck compact' : 'recheck button',
     `aria-label="${label} für ${esc(item.media.title)} · ${esc(mediaType(item.media))}"`);
 }
+function observedSince(at) {
+  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  if (!minutes) return 'Gerade erfasst';
+  if (minutes < 60) return `Seit ${minutes} Min.`;
+  if (minutes < 1440) return `Seit ${Math.floor(minutes / 60)} Std.${minutes % 60 ? ' ' + minutes % 60 + ' Min.' : ''}`;
+  return `Seit ${date(at)} ${time(at)} Uhr`;
+}
 function status(item, inTable = false) {
   const jobs = Object.values(item.jobs);
   const job = item.closed || item.throughToday || item.reconciled ? null :
@@ -132,7 +139,8 @@ function status(item, inTable = false) {
     data.sync.Seerr?.error ? 'Seerr-Abruf fehlgeschlagen' : 'Warte auf Seerr';
   const note = item.throughToday ? 'Nächste Folge am ' + date(ep.next) :
     item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
-    awaitingLibrary(stage) ? waiting : 'Restzeit offen';
+    awaitingLibrary(stage) ? waiting :
+    item.diagnosis && ['requested','approved','searching'].includes(stage) ? observedSince(item.updated) : 'Restzeit offen';
   return `<span class="status ${stage} tone-${tone(stage)}" ${inTable ? `id="status-${item.id}"` : ''}>
     <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : stage === 'file' ? 'waiting' : eventIcons[stage])}</span>
     <span class="status-copy"><span class="line">${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
@@ -304,6 +312,20 @@ function availabilityTiming(events, manual) {
   const elapsed = seconds < 60 ? `${seconds} Sek.` : `${Math.floor(seconds / 60)} Min. ${seconds % 60} Sek.`;
   return `<small class="timing">Letzte Importmeldung um ${clock(start)} Uhr · ${esc(ready.source)} bestätigte die Verfügbarkeit${manual ? ' bei der manuellen Prüfung' : ''} um ${clock(end)} Uhr (${elapsed} später).</small>`;
 }
+function diagnosisNote(item) {
+  const check = item?.diagnosis;
+  if (!check) return '';
+  const { source, title, detail, problem, at } = check;
+  const symbol = problem ? 'problem' : item.jobs[item.currentJobId]?.paused ? 'pause' :
+    ['approved','searching'].includes(item.stage) ? 'search' : 'clock';
+  return `<section class="diagnosis" aria-label="Aktueller Stand">
+    <div class="diagnosis-heading">
+      <h3 class="line tone-${problem ? 'problem' : 'working'}">${ico(symbol)}${esc(source)} · ${esc(title)}</h3>
+      ${at ? `<small>Stand ${date(at)} ${time(at)} Uhr</small>` : ''}
+    </div>
+    <p>${esc(detail)}</p>
+  </section>`;
+}
 function availabilityNotes(item) {
   if (!item || data.demo || item.closed || (!item.throughToday && !awaitingLibrary(item.stage))) return '';
   const lines = [];
@@ -326,7 +348,7 @@ function availabilityNotes(item) {
     const file = item.movieFile;
     const states = {
       present:'Datei vorhanden', missing:'Keine Datei mehr hinterlegt', mismatch:'Film-IDs stimmen nicht überein',
-      unknown:'Dateistatus unbekannt', unreachable:'Dateistatus nicht abrufbar'
+      unknown:'Dateistatus unbekannt', unreachable:'Dateistatus nicht abrufbar', notFound:'Film nicht gefunden'
     };
     if (file && get('Radarr')?.enabled) lines.push(`Radarr · ${time(file.at)} Uhr · ${states[file.state]}`);
     if (item.seerrLinked != null) lines.push(item.seerrLinked ?
@@ -367,6 +389,7 @@ function showRequest(id, checkError) {
   modal(media.title, `<div class="section-head"><div class="media">${data.demo ? '' : cover({ id,media })}<small>${esc(mediaType(media))} · Anfrage #${id}</small></div>
     ${item && !item.closed && data.demo ? action('simulate', id, ico('step')+'Schritt simulieren') : ''}</div>
     ${item ? `<div class="detail-state">${status(item)}</div>` : ''}
+    ${diagnosisNote(item)}
     ${availabilityNotes(item)}
     ${timing ? '' : seerrNote(item, checkError)}
     ${item?.throughToday ? '' : libraryNote}

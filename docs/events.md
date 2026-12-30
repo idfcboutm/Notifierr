@@ -17,6 +17,12 @@
 | `failed` | A request, download or import fails or needs attention. |
 | `test` | A manual delivery test runs. |
 
+## Where a request is waiting
+
+Open a request in the overview to see the last confirmed step, the relevant service and a suggested check. The elapsed time for approvals and searches starts when Notifierr recorded that step. An initial sync may have picked it up later than it occurred.
+
+The detail view uses existing polls to distinguish missing service links, disabled monitoring in Radarr, search outcomes, queue delays and import problems. The last matching dated search result can remain visible after it leaves the command list. A search may start and finish between polls. **Keine Suche erfasst** means Notifierr has no evidence of a search, and does not establish that no releases exist. Inspect the interactive search in Radarr or Sonarr for rejection reasons. These hints do not trigger events or change the request status.
+
 ## Library availability
 
 An import confirms that Radarr or Sonarr processed a file. Only Seerr or Jellyfin can confirm library availability. Notifierr does not start playback, verify individual profile permissions or trigger searches, requests, downloads, imports or library scans.
