@@ -35,7 +35,7 @@ async function body(req) {
 }
 
 export function createApp(store, { demo = false, password, transport } = {}) {
-  const sessions = password ? createSessions(password) : null;
+  const sessions = password ? createSessions(password, store.db) : null;
   const posters = createPosters(store, { demo, transport });
   const seerrChecks = new Map();
   let polling, syncTimer, deliveryTimer, rerun = false, pollError = false;

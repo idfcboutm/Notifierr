@@ -80,7 +80,7 @@ Event filters apply to all tracked users. There is no per-profile routing. Editi
 | `PORT` | `4862` | HTTP port. Demo mode defaults to `4863`. |
 | `ADMIN_PASSWORD` | Unset | Enables the sign-in form for `admin`. Required for any host other than `127.0.0.1` and for the supplied Compose configuration. |
 
-After sign-in, Notifierr stores a random session ID in an HTTP-only cookie scoped to `/ui/`. Sessions expire after 12 hours, on sign-out or when the process restarts. Ten failed attempts in one minute temporarily pause sign-ins for the administrator account. HTTP Basic authentication is no longer supported.
+After sign-in, Notifierr stores a random session ID in an HTTP-only cookie scoped to `/ui/`. By default sessions expire after 12 hours or when the process restarts. On a private device, select **Anmeldung 30 Tage merken** to stay signed in across browser and container restarts for 30 days from login. SQLite stores only a keyed digest of the remembered token and its expiry. Signing out revokes the current session. Changing the admin password invalidates remembered sessions. Ten failed attempts in one minute temporarily pause sign-ins for the administrator account. HTTP Basic authentication is no longer supported.
 
 For HTTPS deployments, the reverse proxy must preserve the original Host header and set `X-Forwarded-Proto: https` for the Secure cookie flag. Cookies are shared across ports on the same host. A dedicated hostname isolates Notifierr from unrelated services.
 

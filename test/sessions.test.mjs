@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSessions } from '../lib/sessions.mjs';
+import { Store } from '../lib/store.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-test('failed login cooldown, absolute expiry and session rotation', () => {
+test('failed login cooldown, absolute expiry and session rotation', t => {
   let now = 0, cookie;
-  const sessions = createSessions('fixture', () => now);
+  const store = new Store();
+  t.after(() => store.db.close());
+  const sessions = createSessions('fixture', store.db, () => now);
   const req = {headers:{},socket:{}};
   const res = {setHeader(name,value) { cookie = value.split(';')[0]; }};
   const login = username => sessions.login(req, res, {username,password:'fixture'});
@@ -20,4 +26,43 @@ test('failed login cooldown, absolute expiry and session rotation', () => {
   assert.ok(sessions.valid(req));
   now += 12*60*60*1000;
   assert.ok(!sessions.valid(req));
+});
+
+test('remembering a device is opt-in and survives SQLite reopen until absolute expiry or revocation', t => {
+  const folder = mkdtempSync(join(tmpdir(),'notifierr-session-'));
+  const file = join(folder,'test.sqlite');
+  let store = new Store(file), now = 1000, header;
+  t.after(() => { store.db.close(); rmSync(folder,{recursive:true}); });
+  const start = (password = 'fixture') => createSessions(password,store.db,()=>now);
+  let sessions = start();
+  const req = {headers:{'x-forwarded-proto':'https'},socket:{}};
+  const res = {setHeader(name,value) { header = value; }};
+  const login = remember => {
+    assert.equal(sessions.login(req,res,{username:'admin',password:'fixture',remember}),200);
+    req.headers.cookie = header.split(';')[0];
+    return req.headers.cookie;
+  };
+  login('false');
+  assert.match(header,/Max-Age=43200;/);
+  assert.equal(start().valid(req),false);
+  const cookie = login(true);
+  assert.match(header,/Path=\/ui\/; HttpOnly; SameSite=Strict; Max-Age=2592000; Secure/);
+  assert.doesNotMatch(JSON.stringify(store.state(false)),/remembered_sessions|notifierr_session/);
+  assert.notEqual(store.db.prepare('SELECT id FROM remembered_sessions').get().id,cookie.split('=')[1]);
+  store.db.close();
+  store = new Store(file);
+  sessions = start();
+  now += 29*86400000;
+  assert.equal(sessions.valid(req),true);
+  assert.equal(start('different').valid(req),false);
+  now += 86400000;
+  assert.equal(sessions.valid(req),false);
+  const old = login(true);
+  const current = login(true);
+  req.headers.cookie = old;
+  assert.equal(start().valid(req),false);
+  req.headers.cookie = current;
+  sessions.logout(req,res);
+  assert.match(header,/Max-Age=0;/);
+  assert.equal(start().valid(req),false);
 });

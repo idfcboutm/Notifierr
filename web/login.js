@@ -19,7 +19,8 @@ form.addEventListener('submit', async event => {
   try {
     const response = await fetch('/ui/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Notifierr': 'ui' },
-      body: JSON.stringify(Object.fromEntries(new FormData(form))), signal: AbortSignal.timeout(12000)
+      body: JSON.stringify({ username:form.elements.username.value, password:password.value,
+        remember:form.elements.remember.checked }), signal: AbortSignal.timeout(12000)
     });
     if (response.ok) return location.reload();
     if (response.status === 401) {
