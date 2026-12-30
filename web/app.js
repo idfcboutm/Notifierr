@@ -66,8 +66,20 @@ const eventIcons = {
 };
 const statusIcon = stage => `<span class="symbol tone-${tone(stage)}">${ico(eventIcons[stage])}</span>`;
 
+// Keep the media icon underneath the poster until decoding succeeds.
+document.addEventListener('load', event => {
+  if (event.target.matches?.('img.poster')) event.target.classList.add('loaded');
+}, true);
+document.addEventListener('error', event => {
+  if (event.target.matches?.('img.poster')) event.target.remove();
+}, true);
+
 function cover(item) {
-  if (!item.art) return `<span class="cover fallback">${ico(item.media.type === 'movie' ? 'film' : 'tv')}</span>`;
+  if (!item.art) {
+    const img = !data.demo && Number.isSafeInteger(item.id)
+      ? `<img class="poster" src="/ui/posters/${item.id}" alt="" loading="lazy" decoding="async">` : '';
+    return `<span class="cover fallback">${ico(item.media.type === 'movie' ? 'film' : 'tv')}${img}</span>`;
+  }
   const night = item.art === 'night', orbit = item.art === 'space';
   const colors = orbit ? ['#151023','#a13737','#ff9c4a'] : night ? ['#031438','#168c9c','#96ffe1'] : ['#a23923','#ff9e4c','#ffe097'];
   const id = 'art' + item.id;
@@ -116,7 +128,8 @@ function activeRow(item) {
 function entry(e, compact, attempts) {
   const error = e.deliveries.some(d => d.status === 'error');
   const attempt = attempts?.get(e.download?.id);
-  return action('event', e.id, `${statusIcon(e.type)}
+  const picture = !compact && !attempts && !data.demo ? cover({ id:e.requestId, media:e.media }) : '';
+  return action('event', e.id, `${picture}${statusIcon(e.type)}
     <span class="entry-copy"><strong>${esc(e.label)}${e.type === 'progress' ? ' · '+e.download.percent+' %' : ''}</strong>
     <small>${attempt ? 'Versuch '+attempt : esc(e.media.title)}${e.download?.episodes?.length ? ' · '+esc(e.download.episodes.join(', ')) : ''} · ${esc(e.source)}</small></span>
     ${error ? '<span class="error">Versandfehler</span>' : ''}
@@ -256,6 +269,18 @@ function modal(heading, html, stage) {
   else dialog.querySelector('.close').focus();
   dialog.scrollTop = 0;
 }
+function availabilityTiming(events) {
+  const ready = events.find(e => e.type === 'ready');
+  const imported = events.find(e => e.type === 'imported');
+  if (!ready || !imported || ready.initialSync || imported.initialSync) return '';
+  const start = Date.parse(imported.at);
+  const end = Date.parse(ready.at);
+  if (!(end > start)) return '';
+  const seconds = Math.round((end - start) / 1000);
+  const elapsed = seconds < 60 ? `${seconds} Sek.` : `${Math.floor(seconds / 60)} Min. ${seconds % 60} Sek.`;
+  const clock = t => new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  return `<small class="timing">Letzte Importmeldung um ${clock(start)} Uhr · ${esc(ready.source)} bestätigte die Verfügbarkeit um ${clock(end)} Uhr (${elapsed} später).</small>`;
+}
 function showRequest(id) {
   const events = data.events.filter(e => e.requestId === id);
   const item = data.requests.find(i => i.id === id) || data.recent?.find(i => i.id === id);
@@ -270,10 +295,11 @@ function showRequest(id) {
       [...new Set(events.toReversed().map(e => e.download?.id).filter(Boolean))];
     if (ids.length > 1) ids.forEach((key, index) => attempts.set(key, index + 1));
   }
-  modal(media.title, `<div class="section-head"><small>${esc(mediaType(media))} · Anfrage #${id}</small>
+  modal(media.title, `<div class="section-head"><div class="media">${data.demo ? '' : cover({ id,media })}<small>${esc(mediaType(media))} · Anfrage #${id}</small></div>
     ${item && !item.closed && data.demo ? action('simulate', id, ico('step')+'Schritt simulieren') : ''}</div>
     ${item ? `<div class="detail-state">${status(item)}</div>` : ''}
     ${libraryNote}
+    ${availabilityTiming(events)}
     ${events.some(e => e.initialSync) ? '<small>Beim ersten Abruf übernommen. Die Uhrzeit des Ereignisses steht, falls bekannt, in den Details.</small>' : ''}
     ${events.map(e => entry(e,false,attempts)).join('') || '<p>Keine Ereignisse im aktuellen Verlauf.</p>'}`);
   selected = { kind:'request', id };
@@ -282,8 +308,8 @@ function showEvent(id) {
   const event = data.events.find(e => e.id === id);
   if (!event) return dialog.close();
   const { deliveries, preview, ...payload } = event;
-  modal(event.label, `<strong>${esc(event.media.title)}</strong>
-    <small>${esc(event.source)} · ${event.type === 'requested' ? 'Angefragt' : 'Erfasst'} am ${new Date(event.at).toLocaleString('de-DE')}</small>
+  modal(event.label, `<div class="media">${data.demo ? '' : cover({id:event.requestId,media:event.media})}<div><strong>${esc(event.media.title)}</strong>
+    <small>${esc(event.source)} · ${event.type === 'requested' ? 'Angefragt' : 'Erfasst'} am ${new Date(event.at).toLocaleString('de-DE')}</small></div></div>
     ${event.occurredAt ? `<small>Zeitpunkt laut ${esc(event.source)} · ${new Date(event.occurredAt).toLocaleString('de-DE')}</small>` : ''}
     ${event.initialSync ? '<small>Beim ersten Abruf übernommen. Dafür wurde keine Nachricht gesendet.</small>' : ''}
     ${event.detail ? `<p>${esc(event.detail)}</p>` : ''}

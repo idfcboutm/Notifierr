@@ -6,6 +6,7 @@ import { Invalid, sources } from './lib/config.mjs';
 import { snapshot } from './lib/sources.mjs';
 import { sync } from './lib/tracker.mjs';
 import { checkJellyfin } from './lib/jellyfin.mjs';
+import { createPosters } from './lib/posters.mjs';
 import { send, deliver, message } from './lib/delivery.mjs';
 import { seed, simulate } from './lib/demo.mjs';
 
@@ -41,6 +42,7 @@ async function body(req) {
 }
 
 export function createApp(store, { demo = false, password, transport } = {}) {
+  const posters = createPosters(store, { demo, transport });
   let polling, syncTimer, deliveryTimer, rerun = false, pollError = false;
   let libraryTimer, checking;
   const library = () => {
@@ -63,6 +65,7 @@ export function createApp(store, { demo = false, password, transport } = {}) {
   };
   const backgroundPoll = () => poll().catch(() => console.error('Synchronisierung fehlgeschlagen.'));
   function sourceChanged(id) {
+    if (id === 'Seerr' || id === 'Jellyfin') posters.clear();
     if (!syncTimer || !sources.includes(id)) return;
     if (id === 'Jellyfin') {
       backgroundLibrary();
@@ -102,6 +105,19 @@ export function createApp(store, { demo = false, password, transport } = {}) {
         return reply(password ? 401 : 403, {});
       }
       const path = req.url;
+      const poster = req.method === 'GET' && /^\/ui\/posters\/(\d+)$/.exec(path);
+      if (poster) {
+        const result = await posters.get(Number(poster[1]));
+        if (!result) {
+          res.writeHead(204);
+          return res.end();
+        }
+        res.writeHead(200, {
+          'Content-Type': result.type, 'Content-Length': result.body.length,
+          'Cache-Control':'private, max-age=900', 'Vary':'Authorization'
+        });
+        return res.end(result.body);
+      }
       if (req.method === 'GET' && assets.has(path)) {
         const file = path === '/' ? '/index.html' : path;
         const data = readFileSync(new URL('./web' + file, import.meta.url));

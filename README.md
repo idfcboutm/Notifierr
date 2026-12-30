@@ -55,6 +55,12 @@ The **Quellen** page accepts one instance of each service. Each connection requi
 > [!IMPORTANT]
 > The first successful sync records the latest 50 requests without sending notifications. The dashboard timestamp confirms that this initial sync has finished. Removing the Seerr source clears local requests and event history.
 
+### Posters and availability timing
+
+The dashboard loads posters through Notifierr. The server first tries Jellyfin when a matching item ID is available, then Seerr's image proxy. If the proxy cannot serve the poster, Notifierr requests the image from `image.tmdb.org` using only the image filename, without service credentials. Images are cached in memory. Missing posters fall back to a movie or series icon.
+
+When Notifierr observes both an import and a later availability confirmation, the request details show the time between the last import notification and confirmation by Jellyfin or Seerr. This interval includes polling and synchronization delays. The initial sync is excluded.
+
 ### Notifications
 
 **Telegram** requires a bot token from [BotFather](https://t.me/BotFather) and a chat ID. For private chats, a message to the bot produces an update containing the numeric ID in `message.chat.id`. Channels also accept `@channelname` when the bot has permission to post. See the [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage).
