@@ -5,6 +5,7 @@ import { Store } from './lib/store.mjs';
 import { Invalid, sources } from './lib/config.mjs';
 import { snapshot } from './lib/sources.mjs';
 import { sync } from './lib/tracker.mjs';
+import { checkJellyfin } from './lib/jellyfin.mjs';
 import { send, deliver, message } from './lib/delivery.mjs';
 import { seed, simulate } from './lib/demo.mjs';
 
@@ -12,6 +13,7 @@ const assets = new Map([
   ['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/mark.svg', 'image/svg+xml']
 ]);
 const POLL_MS = 15_000;
+const LIBRARY_MS = 10_000;
 const DELIVERY_MS = 1_200;
 
 function authorized(req, password) {
@@ -40,6 +42,12 @@ async function body(req) {
 
 export function createApp(store, { demo = false, password, transport } = {}) {
   let polling, syncTimer, deliveryTimer, rerun = false, pollError = false;
+  let libraryTimer, checking;
+  const library = () => {
+    if (demo) throw new Invalid('In der Demo sind externe Aufrufe gesperrt.');
+    return checking ??= checkJellyfin(store, transport).finally(() => { checking = null; });
+  };
+  const backgroundLibrary = () => library().catch(() => console.error('Jellyfin-Abgleich fehlgeschlagen.'));
   const poll = () => {
     if (demo) throw new Invalid('In der Demo sind externe Aufrufe gesperrt.');
     return polling ??= sync(store, transport).then(() => { pollError = false; }, error => {
@@ -56,14 +64,19 @@ export function createApp(store, { demo = false, password, transport } = {}) {
   const backgroundPoll = () => poll().catch(() => console.error('Synchronisierung fehlgeschlagen.'));
   function sourceChanged(id) {
     if (!syncTimer || !sources.includes(id)) return;
+    if (id === 'Jellyfin') {
+      backgroundLibrary();
+      return;
+    }
     // A changed source invalidates an in-flight snapshot. Always follow up
     // with a fresh one, even if several settings were saved in quick succession.
     if (polling) rerun = true;
     else backgroundPoll();
   }
-  function startBackground({ pollMs = POLL_MS, deliveryMs = DELIVERY_MS } = {}) {
+  function startBackground({ pollMs = POLL_MS, deliveryMs = DELIVERY_MS, libraryMs = LIBRARY_MS } = {}) {
     if (demo || syncTimer) return;
     syncTimer = setInterval(backgroundPoll, pollMs);
+    libraryTimer = setInterval(backgroundLibrary, libraryMs);
     backgroundPoll();
     let sending = false;
     deliveryTimer = setInterval(async () => {
@@ -120,6 +133,7 @@ export function createApp(store, { demo = false, password, transport } = {}) {
       if (path === '/ui/simulate' && demo) return reply(200, { id: await simulate(store, data.id) });
       if (path === '/ui/sync' && !demo) {
         await poll();
+        await library();
         return reply(200, {});
       }
       if (path === '/ui/test') {
@@ -144,6 +158,7 @@ export function createApp(store, { demo = false, password, transport } = {}) {
   });
   server.once('close', () => {
     clearInterval(syncTimer);
+    clearInterval(libraryTimer);
     clearInterval(deliveryTimer);
     syncTimer = null;
   });

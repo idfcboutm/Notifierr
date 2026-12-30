@@ -6,7 +6,8 @@ const groups = { all:'Alle', working:'In Arbeit', ready:'Bereit', problem:'Fehle
 const tone = stage => stage === 'ready' ? 'ready' : ['failed','declined'].includes(stage) ? 'problem' : 'working';
 const pages = { overview: 'Übersicht', history: 'Verlauf', sources: 'Quellen', hooks: 'Webhooks', telegram: 'Telegram' };
 const descriptions = {
-  Seerr: 'Anfragen, Freigaben und Verfügbarkeit in Jellyfin',
+  Seerr: 'Anfragen, Freigaben und gemeldete Verfügbarkeit',
+  Jellyfin: 'Prüft importierte Filme und Staffeln alle 10 Sekunden direkt in der Bibliothek.',
   Radarr: 'Suche, Download und Import von Filmen',
   Sonarr: 'Suche, Download und Import von Serien',
   SABnzbd: 'Genauer Fortschritt und Restzeit für Usenet-Downloads',
@@ -96,8 +97,10 @@ function status(item) {
     const count = jobs.filter(j => j.stage === 'imported').length;
     if (count) label += ` · ${count}/${jobs.length}${stage === 'imported' ? '' : ' importiert'}`;
   }
+  const waiting = get('Jellyfin')?.enabled ?
+    (data.sync.Jellyfin?.error ? 'Jellyfin prüfen' : 'Warte auf Jellyfin') : 'Warte auf Seerr';
   const note = item.closed || tone(stage) === 'problem' ? time(item.updated) + ' Uhr' :
-    stage === 'imported' ? 'Warte auf Seerr' : 'Restzeit offen';
+    stage === 'imported' ? waiting : 'Restzeit offen';
   return `<span class="status ${stage} tone-${tone(stage)}">
     <span class="symbol">${ico(job?.paused ? 'pause' : stale ? 'clock' : eventIcons[stage])}</span>
     <span class="status-copy"><span class="line">${esc(label)}${percent != null && stage === 'downloading' ? `<b>${percent} %</b>` : ''}</span>
@@ -212,7 +215,7 @@ function configRow(id) {
 }
 function configuration(page) {
   const sources = page === 'sources', hooks = page === 'hooks';
-  const lead = sources ? 'Seerr liefert deine Anfragen. Ergänze Radarr für Filme, Sonarr für Serien und bei Bedarf SABnzbd für die Restzeit.'
+  const lead = sources ? 'Seerr liefert die Anfragen, Radarr und Sonarr melden den Import. Mit Jellyfin kann Notifierr anschließend die Verfügbarkeit direkt prüfen.'
     : hooks ? 'Sende für jedes ausgewählte Ereignis ein JSON-Objekt per HTTP POST an eine eigene URL.'
     : 'Erstelle in Telegram über @BotFather einen Bot und starte den Chat mit ihm. Hinterlege hier das Bot-Token und die Chat-ID.';
   const configs = sources ? data.sources : hooks ? data.configs.filter(c => c.kind === 'Webhook').map(c => c.id) : ['Telegram'];
@@ -258,6 +261,9 @@ function showRequest(id) {
   const item = data.requests.find(i => i.id === id) || data.recent?.find(i => i.id === id);
   const media = item?.media || events[0]?.media;
   if (!media) return dialog.close();
+  const check = get('Jellyfin')?.enabled && item?.libraryCheck;
+  const libraryNote = check && (!item.closed || check.ready) ?
+    `<small>Jellyfin · ${time(check.at)} Uhr · ${esc(check.detail)}</small>` : '';
   const attempts = new Map();
   if (media.type === 'movie') {
     const ids = item ? Object.keys(item.jobs) :
@@ -267,6 +273,7 @@ function showRequest(id) {
   modal(media.title, `<div class="section-head"><small>${esc(mediaType(media))} · Anfrage #${id}</small>
     ${item && !item.closed && data.demo ? action('simulate', id, ico('step')+'Schritt simulieren') : ''}</div>
     ${item ? `<div class="detail-state">${status(item)}</div>` : ''}
+    ${libraryNote}
     ${events.some(e => e.initialSync) ? '<small>Beim ersten Abruf übernommen. Die Uhrzeit des Ereignisses steht, falls bekannt, in den Details.</small>' : ''}
     ${events.map(e => entry(e,false,attempts)).join('') || '<p>Keine Ereignisse im aktuellen Verlauf.</p>'}`);
   selected = { kind:'request', id };
@@ -323,7 +330,7 @@ function edit(id) {
       ${required ? 'required' : ''} ${!required && c ? 'aria-describedby="saved-help"' : ''} autocomplete="off" spellcheck="false"></label>`;
   const check = (name, label, checked, value = 'on') =>
     `<label class="choice"><input type="checkbox" name="${name}" value="${value}" ${checked ? 'checked' : ''}>${esc(label)}</label>`;
-  const fields = source ? input('url','Basis-URL',c?.url,'http://'+kind.toLowerCase()+':'+({ Seerr:5055,Radarr:7878,Sonarr:8989,SABnzbd:8080 })[kind],'url') +
+  const fields = source ? input('url','Basis-URL',c?.url,'http://'+kind.toLowerCase()+':'+({ Seerr:5055,Radarr:7878,Sonarr:8989,SABnzbd:8080,Jellyfin:8096 })[kind],'url') +
     input('key','API-Schlüssel','',optional,'password',!c) :
     kind === 'Telegram' ? input('token','Bot-Token','',optional,'password',!c) + input('chat','Chat-ID oder @Kanal',c?.chat) :
     input('name','Name',c?.name,'Mein Feed') + input('url','Ziel-URL', '', c ? 'Gespeichert · '+c.host : 'https://…','url',!c) +
@@ -332,6 +339,7 @@ function edit(id) {
   modal(kind + (c ? ' bearbeiten' : ' einrichten'), `<form id="settings">
     <input type="hidden" name="kind" value="${esc(kind)}">${c ? `<input type="hidden" name="id" value="${esc(id)}">` : ''}
     ${data.demo ? '<p class="alert">Demo · Keine echten Zugangsdaten eintragen.</p>' : ''}
+    ${kind === 'Jellyfin' ? '<p class="source-hint">Verwende die vom Container erreichbare Serveradresse und einen eigenen Jellyfin-API-Schlüssel. Bereits importierte Titel werden beim ersten Treffer ohne nachträgliche Nachrichten übernommen.</p>' : ''}
     ${fields}${c ? `<small id="saved-help">${source ? 'Bei gleicher URL bleibt ein leeres Schlüsselfeld unverändert. Bei einem Wechsel den Schlüssel erneut eingeben.' :
       kind === 'Telegram' ? 'Lass das Token-Feld leer, um das gespeicherte Token zu behalten.' :
       'Leere Felder behalten die gespeicherte URL und das Token. Bei einer neuen URL das Token erneut eingeben.'}</small>` : ''}
@@ -435,7 +443,10 @@ document.addEventListener('click', event => {
     }
     if (cmd === 'sync') await api('sync',{});
     await load(true);
-    if (cmd === 'sync') toast(data.sync.Seerr?.error || 'Abruf abgeschlossen', !!data.sync.Seerr?.error);
+    if (cmd === 'sync') {
+      const error = data.sync.Seerr?.error || data.sync.Jellyfin?.error;
+      toast(error || 'Abruf abgeschlossen', !!error);
+    }
   });
 });
 document.addEventListener('submit', event => {

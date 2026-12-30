@@ -4,16 +4,18 @@
 
 ## Platform
 
-web
+Web
 
 ## Stack
 
-Node.js, SQLite, lokal ausführbar, optional Docker.
+Node.js and SQLite, with optional Docker Compose deployment.
 
-## Aufgabe
+## Purpose
 
-Wer im Homelab einen Film oder eine Serie anfragt, möchte beim Fernsehen wissen, wie weit Suche, Download und Import sind und wann die Wiedergabe möglich ist. Die Weboberfläche zeigt zuerst laufende Anfragen mit Fortschritt und der gemeldeten Restzeit. Sie dient auch zur Einrichtung und zur Überprüfung der Zustellung.
+Notifierr tracks movie and series requests from Seerr approval to library availability. The dashboard prioritizes active requests, current download progress and reported time remaining. Request details show the events behind each status and the delivery outcome for each destination.
 
-## Umfang
+## Scope
 
-Einzelne Statusmeldungen per Telegram und ausgehende JSON-Webhooks für frei wählbare Empfänger. Eigene lokale Anwendung mit getrennter Demo. Bestehende Dienste und deren Webhooks bleiben unverändert. Unbekannte Zeiten und nicht beobachtete Zwischenschritte bleiben offen.
+Notifierr reads status information from existing services and sends individual notifications through Telegram and outgoing JSON webhooks. Each destination has an independent event filter. Existing service settings and webhooks remain unchanged.
+
+The dashboard distinguishes an imported file from a title confirmed in the library. Unknown estimates and unobserved transitions remain unspecified. A separate in-memory demo simulates the request lifecycle without contacting external services.

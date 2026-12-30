@@ -1,0 +1,96 @@
+# Events and webhooks
+
+[Notifierr](../README.md) records transitions observed in Seerr, Radarr, Sonarr, SABnzbd and Jellyfin. Short-lived states can occur between polls. Approval alone does not establish that a search started.
+
+## Event types
+
+| Type | Trigger |
+| --- | --- |
+| `requested`, `approved`, `declined` | Seerr records a request or an approval decision. |
+| `searching` | Radarr or Sonarr reports a search command with a matching media ID. |
+| `found` | A release appears in the queue or as a grab in history. |
+| `downloading` | A download becomes active. Progress and time remaining appear when available. |
+| `progress` | A download reaches 25%, 50% or 75%. If a poll crosses several thresholds, only the highest generates an event. |
+| `downloaded` | A download finishes or enters post-processing. |
+| `importing`, `imported` | Radarr or Sonarr reports an import in progress or confirms completion. |
+| `ready` | Seerr or Jellyfin confirms library availability. |
+| `failed` | A request, download or import fails or needs attention. |
+| `test` | A manual delivery test runs. |
+
+## Library availability
+
+An import confirms that Radarr or Sonarr processed a file. The request remains open until Seerr or Jellyfin confirms availability. The first confirmation generates a single `ready` event. Notifierr does not start playback, verify individual profile permissions or trigger searches, requests, downloads, imports or library scans.
+
+Without a direct Jellyfin connection, Seerr provides the availability status. For imported items awaiting confirmation, Notifierr also checks Seerr media details about once a minute.
+
+### Direct Jellyfin checks
+
+With Jellyfin enabled, Notifierr checks open requests with at least one confirmed import every 10 seconds. The first successful check records existing matches without sending retrospective notifications. Request details show the latest check result.
+
+- **Identity.** A Jellyfin ID or title locates candidates. Matching requires a TMDB ID or, for series, a TVDB ID. A title alone is insufficient. The search also considers up to 100 recent additions when titles differ.
+- **Quality.** A 4K request requires a matching video stream.
+- **Seasons.** Episode numbers are checked against the episode count from Seerr or the episode list from Sonarr. Confirmation waits until the expected episodes are known. Different season numbering, missing IDs or unidentified files can prevent a match.
+
+## Polling and history
+
+| Operation | Interval | Behavior |
+| --- | --- | --- |
+| Source sync | 15 seconds | A configuration change during a sync schedules another sync immediately afterward. |
+| Dashboard refresh | 5 seconds | The visible tab also refreshes on return. **Aktualisieren** requests a server sync or reuses one in progress. |
+| Delivery queue | 1.2 seconds | Each pass processes at most one message per destination. Slow responses and retries delay later messages. |
+
+The dashboard timestamp marks the last successful Seerr sync. A delay indicator appears after 45 seconds. Yellow indicates an active request, including an imported item awaiting confirmation. Green indicates availability. Red indicates a failure or rejection. Telegram uses colored dots in the message title. Webhook payloads carry the event type.
+
+Status filters show request counts. Newly completed requests remain on the dashboard for 24 hours. **Verlauf** shows the latest 300 events and their delivery details. SQLite retains the latest 5,000 events plus events with pending deliveries.
+
+Each poll reads up to 200 queue entries and 250 history records per Radarr or Sonarr instance. Each SABnzbd query returns up to 200 entries. SABnzbd data requires a matching download ID. Ambiguous IDs or season assignments can leave gaps in the event history.
+
+For movies, a successful import remains visible across download attempts until availability is confirmed. History distinguishes individual attempts. For series, separate jobs can run concurrently. Progress and time estimates refer to the displayed job, which may cover only part of a season.
+
+## Webhook payload
+
+Each event generates one HTTP `POST` per matching webhook destination.
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `X-Notifierr-Event-Id` | The event's `id` |
+| `Authorization` | `Bearer <token>` when configured |
+
+The following example uses fictional data. The `label` field contains German display text. Integrations can use `type` for routing.
+
+```json
+{
+  "id": "260d177f-8119-48ba-8d94-a681c43d2d5a",
+  "at": "2026-04-04T20:15:00.000Z",
+  "type": "downloading",
+  "label": "Download gestartet",
+  "source": "SABnzbd",
+  "requestId": 42,
+  "media": {
+    "title": "Orbit 7",
+    "tmdbId": 123,
+    "type": "movie",
+    "is4k": false,
+    "seasons": []
+  },
+  "download": {
+    "id": "demo-42",
+    "percent": 34,
+    "etaSeconds": 420
+  }
+}
+```
+
+- `at` is the UTC observation time. For a new request it records the creation time. Several historical events discovered in one poll can share an observation time.
+- `occurredAt` preserves the original Radarr or Sonarr history timestamp when available. Event details show recorded timestamps. Existing records remain unchanged.
+- `download` and `detail` are optional. Unknown percentages and time estimates are `null`. For series, `download.episodes` can list individual episodes.
+- Test messages omit `requestId`.
+
+## Delivery and retries
+
+HTTP 2xx responses acknowledge delivery. Notifierr does not follow redirects. Network errors and HTTP 408, 429 or 5xx responses trigger up to four retries after 5, 30, 120 and 600 seconds. A longer delay specified by the destination in seconds takes precedence.
+
+Delivery order is preserved per destination. A timeout can cause duplicate delivery if the receiver processed the request before the response arrived. Receivers can deduplicate events by `id`.
+
+For a missing notification, the event detail view shows delivery status for each destination. If the destination is absent, its event filter and enabled state determine whether a delivery was scheduled.
